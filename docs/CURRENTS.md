@@ -1,6 +1,6 @@
 # État du projet
 
-Rien d'utilisable pour l'instant : squelette du dépôt créé, spécification en cours de validation. Références : [sujet](../consignes/sujet.md), [SPEC](SPEC.md), [consignes de travail](../AGENTS.md).
+Rien d'utilisable pour l'instant : squelette du dépôt créé, spécification validée (R1–R34). Références : [sujet](../consignes/sujet.md), [SPEC](SPEC.md), [consignes de travail](../AGENTS.md).
 
 ## Reprise
 
@@ -8,7 +8,6 @@ Rien d'utilisable pour l'instant : squelette du dépôt créé, spécification e
 
 ## TODO
 
-- [ ] Valider `docs/SPEC.md`.
 - [ ] Choisir l'ATS cible en parcourant les offres HelloWork/Indeed qui redirigent vers un site externe.
 - [ ] Docker Compose (PostgreSQL + API) et rôle `api_user`.
 
