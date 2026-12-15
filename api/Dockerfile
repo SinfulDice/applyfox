@@ -1,5 +1,7 @@
-# One-shot image: applies the SQL migrations with the owner role.
+# One image, two uses: applies the SQL migrations (owner role) and runs the API (api_user).
 FROM node:24-alpine
+# poppler-utils provides pdftotext, used by the API to read imported CVs (R18).
+RUN apk add --no-cache poppler-utils
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --silent

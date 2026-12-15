@@ -1,0 +1,163 @@
+import { and, asc, eq, sql } from "drizzle-orm";
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
+import { z } from "zod";
+import { extractFromText } from "../cv/extract.js";
+import { generateCv } from "../cv/generate.js";
+import { InvalidPdfError, pdfToText } from "../cv/pdftotext.js";
+import type { Db } from "../db/client.js";
+import { ENTRY_KINDS, MAX_CV_BYTES, cvEntries, cvs, users } from "../db/schema.js";
+
+const optional = (max: number) =>
+  z.string().trim().max(max).nullable().optional().transform((v) => (v ? v : null));
+const entryFields = {
+  title: z.string().trim().min(1).max(200),
+  organization: optional(200),
+  startDate: optional(50),
+  endDate: optional(50),
+  description: optional(2000),
+};
+const entryBody = z.object(entryFields).strict();
+const createBody = z.object({ kind: z.enum(ENTRY_KINDS), ...entryFields }).strict();
+const importBody = z.object({ entries: z.array(createBody).min(1).max(60) }).strict();
+const orderBody = z.object({ kind: z.enum(ENTRY_KINDS), ids: z.array(z.string().uuid()).max(200) }).strict();
+const idParam = z.object({ id: z.string().uuid() });
+const uploadQuery = z.object({ filename: z.string().trim().min(1).max(255).default("cv.pdf") });
+
+const attachment = (reply: FastifyReply, filename: string, pdf: Buffer) => {
+  const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return reply
+    .header("content-type", "application/pdf")
+    .header("content-disposition", `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`)
+    .send(pdf);
+};
+
+export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
+  // The raw PDF is the request body. The limit is enforced by Fastify before the body is kept (413).
+  app.addContentTypeParser("application/pdf", { parseAs: "buffer", bodyLimit: MAX_CV_BYTES }, (_req, body, done) => done(null, body));
+
+  const cvMeta = { filename: cvs.filename, size: sql<number>`octet_length(${cvs.data})`.mapWith(Number), updatedAt: cvs.createdAt };
+
+  // R17 + R18: store the PDF (replacing the previous one), return proposals extracted from it.
+  // Nothing is written to the profile here: the user validates first.
+  app.put("/cv", { bodyLimit: MAX_CV_BYTES }, async (req, reply) => {
+    const { filename } = uploadQuery.parse(req.query);
+    const pdf = req.body;
+    if (!Buffer.isBuffer(pdf) || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      return reply.code(400).send({ error: "invalid_pdf" });
+    }
+    let text: string;
+    try {
+      text = await pdfToText(pdf);
+    } catch (e) {
+      if (e instanceof InvalidPdfError) return reply.code(400).send({ error: "invalid_pdf" });
+      throw e;
+    }
+    await db
+      .insert(cvs)
+      .values({ userId: req.userId, filename, mimeType: "application/pdf", data: pdf })
+      .onConflictDoUpdate({ target: cvs.userId, set: { filename, mimeType: "application/pdf", data: pdf, createdAt: new Date() } });
+    const [cv] = await db.select(cvMeta).from(cvs).where(eq(cvs.userId, req.userId));
+    return { cv, suggestions: extractFromText(text) };
+  });
+
+  app.get("/cv", async (req, reply) => {
+    const [cv] = await db.select(cvMeta).from(cvs).where(eq(cvs.userId, req.userId));
+    return cv ?? reply.code(404).send({ error: "not_found" });
+  });
+
+  app.get("/cv/file", async (req, reply) => {
+    const [cv] = await db.select({ filename: cvs.filename, data: cvs.data }).from(cvs).where(eq(cvs.userId, req.userId));
+    return cv ? attachment(reply, cv.filename, cv.data) : reply.code(404).send({ error: "not_found" });
+  });
+
+  // R19: build a CV from profile + entries. GET downloads it; POST makes it the current CV.
+  const build = async (userId: string) => {
+    const [profile] = await db
+      .select({
+        firstName: users.firstName, lastName: users.lastName, email: users.email, phone: users.phone, city: users.city,
+        jobTitle: users.jobTitle, linkedinUrl: users.linkedinUrl, websiteUrl: users.websiteUrl,
+      })
+      .from(users)
+      .where(eq(users.id, userId));
+    if (!profile.firstName && !profile.lastName) return null;
+    const entries = await db.select().from(cvEntries).where(eq(cvEntries.userId, userId)).orderBy(asc(cvEntries.position));
+    const slug = [profile.firstName, profile.lastName].filter(Boolean).join("-").toLowerCase().normalize("NFD").replace(/[^a-z0-9-]+/g, "");
+    return { pdf: await generateCv(profile, entries), filename: `cv-${slug || "applyfox"}.pdf` };
+  };
+
+  app.get("/cv/generate", async (req, reply) => {
+    const cv = await build(req.userId);
+    return cv ? attachment(reply, cv.filename, cv.pdf) : reply.code(400).send({ error: "profile_incomplete" });
+  });
+  app.post("/cv/generate", async (req, reply) => {
+    const cv = await build(req.userId);
+    if (!cv) return reply.code(400).send({ error: "profile_incomplete" });
+    await db
+      .insert(cvs)
+      .values({ userId: req.userId, filename: cv.filename, mimeType: "application/pdf", data: cv.pdf })
+      .onConflictDoUpdate({ target: cvs.userId, set: { filename: cv.filename, mimeType: "application/pdf", data: cv.pdf, createdAt: new Date() } });
+    const [row] = await db.select(cvMeta).from(cvs).where(eq(cvs.userId, req.userId));
+    return reply.code(201).send(row);
+  });
+
+  // R16: ordered experiences and educations
+  const nextPosition = async (tx: Pick<Db, "select">, userId: string, kind: string) => {
+    const [r] = await tx
+      .select({ next: sql<number>`coalesce(max(${cvEntries.position}), -1) + 1`.mapWith(Number) })
+      .from(cvEntries)
+      .where(and(eq(cvEntries.userId, userId), eq(cvEntries.kind, kind)));
+    return r.next;
+  };
+
+  app.get("/entries", async (req) =>
+    db.select().from(cvEntries).where(eq(cvEntries.userId, req.userId)).orderBy(asc(cvEntries.kind), asc(cvEntries.position)));
+
+  app.post("/entries", async (req, reply) => {
+    const body = createBody.parse(req.body);
+    const [row] = await db.insert(cvEntries).values({ ...body, userId: req.userId, position: await nextPosition(db, req.userId, body.kind) }).returning();
+    return reply.code(201).send(row);
+  });
+
+  // Validated proposals from an imported CV (R18): all saved together or none.
+  app.post("/entries/import", async (req, reply) => {
+    const { entries } = importBody.parse(req.body);
+    const created = await db.transaction(async (tx) => {
+      const next = new Map<string, number>();
+      const rows = [];
+      for (const e of entries) {
+        if (!next.has(e.kind)) next.set(e.kind, await nextPosition(tx, req.userId, e.kind));
+        const position = next.get(e.kind)!;
+        next.set(e.kind, position + 1);
+        rows.push({ ...e, userId: req.userId, position });
+      }
+      return tx.insert(cvEntries).values(rows).returning();
+    });
+    return reply.code(201).send(created);
+  });
+
+  app.put("/entries/order", async (req, reply) => {
+    const { kind, ids } = orderBody.parse(req.body);
+    await db.transaction(async (tx) => {
+      const mine = await tx.select({ id: cvEntries.id }).from(cvEntries).where(and(eq(cvEntries.userId, req.userId), eq(cvEntries.kind, kind)));
+      const same = new Set(ids).size === ids.length && ids.length === mine.length && mine.every((m) => ids.includes(m.id));
+      if (!same) throw Object.assign(new Error("invalid order"), { statusCode: 400 });
+      for (const [position, id] of ids.entries()) {
+        await tx.update(cvEntries).set({ position }).where(and(eq(cvEntries.id, id), eq(cvEntries.userId, req.userId)));
+      }
+    });
+    return reply.code(204).send();
+  });
+
+  app.put("/entries/:id", async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const body = entryBody.parse(req.body);
+    const [row] = await db.update(cvEntries).set(body).where(and(eq(cvEntries.id, id), eq(cvEntries.userId, req.userId))).returning();
+    return row ?? reply.code(404).send({ error: "not_found" });
+  });
+
+  app.delete("/entries/:id", async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const rows = await db.delete(cvEntries).where(and(eq(cvEntries.id, id), eq(cvEntries.userId, req.userId))).returning({ id: cvEntries.id });
+    return rows.length ? reply.code(204).send() : reply.code(404).send({ error: "not_found" });
+  });
+};

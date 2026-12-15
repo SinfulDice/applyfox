@@ -45,8 +45,9 @@ Postuler presque en un clic : l'extension Firefox remplit le formulaire de candi
 
 ### CV
 - **R17** L'utilisateur importe un CV PDF de 5 Mo maximum, stocké en `bytea` avec son nom et son type. Un nouvel import remplace l'ancien.
-- **R18** À l'import, l'API extrait par règles l'email, le téléphone, les liens LinkedIn/GitHub et le nom probable. La page d'options affiche ces propositions ; rien n'est enregistré dans le profil sans validation de l'utilisateur.
-- **R19** L'utilisateur génère un CV PDF à partir de son profil, de ses expériences et formations (modèle HTML fixe, sans IA). Il peut le télécharger ou le définir comme CV courant.
+- **R18** À l'import, l'API extrait le texte du PDF avec `pdftotext` (poppler, installé dans l'image Docker) puis, par règles : l'email, le téléphone, les liens LinkedIn/GitHub, le nom probable, et les expériences et formations (sections repérées par leur titre : « Expérience(s) », « Formation(s) », « Éducation »…, chaque entrée avec intitulé, structure, dates, description). La page d'options affiche ces propositions dans des champs modifiables, chaque entrée pouvant être décochée ; **rien n'est enregistré dans le profil sans validation de l'utilisateur**.
+- **R18b** Un PDF sans texte (scan) ou sans section reconnue donne des propositions vides, sans erreur : l'utilisateur saisit à la main (R16). Un fichier qui n'est pas un PDF lisible est refusé (`400`) et l'ancien CV est conservé.
+- **R19** L'utilisateur génère un CV PDF à partir de son profil, de ses expériences et formations (modèle fixe, `pdfkit`, sans IA). Il peut le télécharger ou le définir comme CV courant (il remplace alors l'ancien, R17). Sans prénom ni nom dans le profil, la génération est refusée (`400`).
 
 ### Remplissage
 - **R20** Sur une page de candidature HelloWork ou de l'ATS choisi, le bouton « Remplir » de la popup remplit les champs reconnus.

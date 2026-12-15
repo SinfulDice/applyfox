@@ -7,6 +7,7 @@ import type { Db } from "./db/client.js";
 import { sessions } from "./db/schema.js";
 import { applicationRoutes } from "./routes/applications.js";
 import { authRoutes } from "./routes/auth.js";
+import { cvRoutes } from "./routes/cv.js";
 import { profileRoutes } from "./routes/profile.js";
 
 declare module "fastify" {
@@ -54,6 +55,7 @@ export function buildApp(db: Db) {
   app.get("/health", async () => ({ ok: true }));
   app.register(authRoutes(db));
   app.register(profileRoutes(db));
+  app.register(cvRoutes(db));
   app.register(applicationRoutes(db));
   return app;
 }

@@ -1,0 +1,307 @@
+import PDFDocument from "pdfkit";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { extractFromText } from "../src/cv/extract.js";
+import { pdfToText } from "../src/cv/pdftotext.js";
+import { createDb } from "../src/db/client.js";
+import { apiUrl } from "./db/helpers.js";
+
+const { db, pool } = createDb(apiUrl());
+const app = buildApp(db);
+const suffix = `@cv-${Date.now()}.test`;
+let n = 0;
+
+/** A PDF whose text layer is exactly `lines` (a CV fixture). With no lines it has no text: a "scan". */
+function makePdf(lines: string[]): Promise<Buffer> {
+  return new Promise((resolve) => {
+    const doc = new PDFDocument({ size: "A4", margin: 50 });
+    const chunks: Buffer[] = [];
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.font("Helvetica").fontSize(11);
+    if (!lines.length) doc.rect(50, 50, 200, 100).fill("#cccccc");
+    for (const l of lines) l === "" ? doc.moveDown() : doc.text(l);
+    doc.end();
+  });
+}
+const CV_LINES = [
+  "Jean DUPONT", "Développeur web full stack", "jean.dupont@example.com | 06 12 34 56 78 | Lyon",
+  "linkedin.com/in/jean-dupont  github.com/jdupont", "", "EXPÉRIENCE PROFESSIONNELLE", "",
+  "Développeur web — Acme SAS", "Sept 2022 – Août 2024", "- Création d'une API REST", "",
+  "Stagiaire développeur | Foo Corp", "06/2021 - 08/2021", "Outil interne.", "", "FORMATION", "",
+  "2020 - 2022 | Master Informatique, Université de Lyon", "COMPÉTENCES", "TypeScript, Rust",
+];
+
+type Res = { status: number; body: any; raw: Buffer; headers: Record<string, unknown> };
+async function call(method: string, url: string, token?: string, payload?: unknown, headers: Record<string, string> = {}): Promise<Res> {
+  const r = await app.inject({ method: method as "GET", url, payload: payload as object, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers } });
+  const isJson = String(r.headers["content-type"] ?? "").includes("json");
+  return { status: r.statusCode, body: isJson && r.body ? JSON.parse(r.body) : null, raw: r.rawPayload, headers: r.headers };
+}
+const upload = (token: string, pdf: Buffer | string, filename = "cv.pdf") =>
+  call("PUT", `/cv?filename=${encodeURIComponent(filename)}`, token, pdf, { "content-type": "application/pdf" });
+async function signup() {
+  const email = `u${n++}${suffix}`;
+  const reg = await call("POST", "/auth/register", undefined, { email, password: "password123" });
+  const login = await call("POST", "/auth/login", undefined, { email, password: "password123" });
+  return { id: reg.body.id as string, token: login.body.token as string };
+}
+const cvRows = async (userId: string) => (await pool.query("SELECT filename, octet_length(data)::int AS size FROM cvs WHERE user_id = $1", [userId])).rows;
+const entryRows = async (userId: string) => (await pool.query("SELECT kind, title, position FROM cv_entries WHERE user_id = $1 ORDER BY kind, position", [userId])).rows;
+const profileRow = async (userId: string) => (await pool.query("SELECT first_name, phone FROM users WHERE id = $1", [userId])).rows[0];
+
+beforeAll(() => app.ready());
+afterAll(async () => {
+  await pool.query("DELETE FROM users WHERE email LIKE $1", [`%${suffix}`]);
+  await app.close();
+  await pool.end();
+});
+
+describe("R17 CV import", () => {
+  it("test_R17_pdf_is_stored_with_name_and_type_and_replaced_by_a_new_import", async () => {
+    const u = await signup();
+    const first = await upload(u.token, await makePdf(CV_LINES), "mon-cv.pdf");
+    expect(first.status).toBe(200);
+    expect(first.body.cv).toMatchObject({ filename: "mon-cv.pdf" });
+    const rows = await pool.query("SELECT filename, mime_type FROM cvs WHERE user_id = $1", [u.id]);
+    expect(rows.rows).toEqual([{ filename: "mon-cv.pdf", mime_type: "application/pdf" }]);
+    expect((await upload(u.token, await makePdf(["Autre"]), "second.pdf")).status).toBe(200);
+    expect((await cvRows(u.id)).map((r) => r.filename)).toEqual(["second.pdf"]); // one row, the old CV is gone
+  });
+  it("test_R17_stored_bytes_are_returned_unchanged_on_download", async () => {
+    const u = await signup();
+    const pdf = await makePdf(CV_LINES);
+    await upload(u.token, pdf, "é cv.pdf");
+    const r = await call("GET", "/cv/file", u.token);
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toBe("application/pdf");
+    expect(r.raw.equals(pdf)).toBe(true);
+    expect(String(r.headers["content-disposition"])).toContain("filename*=UTF-8''%C3%A9%20cv.pdf");
+  });
+  it("test_R17_pdf_over_5_MB_is_refused_with_413_and_the_old_cv_is_kept", async () => {
+    const u = await signup();
+    await upload(u.token, await makePdf(["ancien"]), "old.pdf");
+    const big = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(5 * 1024 * 1024)]);
+    expect((await upload(u.token, big, "big.pdf")).status).toBe(413);
+    expect((await cvRows(u.id)).map((r) => r.filename)).toEqual(["old.pdf"]);
+  });
+  it("test_R17_a_cv_of_exactly_5_MB_is_accepted_by_the_size_rule", async () => {
+    const u = await signup();
+    const pdf = await makePdf(["petit"]);
+    const padded = Buffer.concat([pdf, Buffer.alloc(5 * 1024 * 1024 - pdf.length, 0x0a)]); // trailing newlines: still a valid PDF
+    expect(padded.length).toBe(5 * 1024 * 1024);
+    expect((await upload(u.token, padded)).status).toBe(200);
+  });
+  it("test_R17_only_the_owner_can_read_the_cv_and_no_token_gives_401", async () => {
+    const a = await signup();
+    const b = await signup();
+    await upload(a.token, await makePdf(CV_LINES));
+    expect((await call("GET", "/cv", b.token)).status).toBe(404);
+    expect((await call("GET", "/cv/file", b.token)).status).toBe(404);
+    for (const [m, url] of [["GET", "/cv"], ["GET", "/cv/file"], ["PUT", "/cv"], ["GET", "/cv/generate"], ["POST", "/cv/generate"], ["GET", "/entries"], ["POST", "/entries/import"]]) {
+      expect((await call(m, url)).status, `${m} ${url}`).toBe(401);
+    }
+  });
+});
+
+describe("R18 / R18b extraction", () => {
+  it("test_R18_proposals_come_back_from_a_real_pdf_and_nothing_is_saved", async () => {
+    const u = await signup();
+    const r = await upload(u.token, await makePdf(CV_LINES));
+    const s = r.body.suggestions;
+    expect(s.profile).toMatchObject({
+      firstName: "Jean", lastName: "DUPONT", email: "jean.dupont@example.com", phone: "06 12 34 56 78",
+      linkedinUrl: "https://linkedin.com/in/jean-dupont", websiteUrl: "https://github.com/jdupont",
+    });
+    expect(s.experiences).toHaveLength(2);
+    expect(s.experiences[0]).toMatchObject({ title: "Développeur web", organization: "Acme SAS", startDate: "Sept 2022", endDate: "Août 2024" });
+    expect(s.experiences[1]).toMatchObject({ title: "Stagiaire développeur", organization: "Foo Corp", startDate: "06/2021", endDate: "08/2021" });
+    expect(s.educations[0]).toMatchObject({ title: "Master Informatique", organization: "Université de Lyon", startDate: "2020", endDate: "2022" });
+    expect(await entryRows(u.id)).toEqual([]); // no entry saved
+    expect((await profileRow(u.id)).first_name).toBeNull(); // profile untouched
+  });
+  it("test_R18_text_is_read_by_pdftotext_in_utf8", async () => {
+    expect(await pdfToText(await makePdf(["Développeur à Évry — €"]))).toContain("Développeur à Évry");
+  });
+  it("test_R18_name_phone_and_links_variants", () => {
+    const s = extractFromText("DUPONT Jean\nContact\n+33 (0)6 12 34 56 78\nhttps://www.linkedin.com/in/jean-dupont/\nhttps://github.com/jdupont/repo\nmarie@x.fr");
+    expect(s.profile).toMatchObject({ firstName: "Jean", lastName: "DUPONT", phone: "+33 (0)6 12 34 56 78", email: "marie@x.fr" });
+    expect(s.profile.linkedinUrl).toBe("https://www.linkedin.com/in/jean-dupont");
+    expect(s.profile.websiteUrl).toBe("https://github.com/jdupont");
+    expect(extractFromText("JEAN DUPONT\n").profile).toMatchObject({ firstName: "Jean", lastName: "DUPONT" });
+    expect(extractFromText("Développeur web\nJean Dupont\n").profile.lastName).toBe("Dupont"); // job title line is skipped
+  });
+  it("test_R18_date_first_layout_and_year_inside_a_sentence", () => {
+    const s = extractFromText(
+      "Expériences professionnelles\n2022 - Présent\nIngénieur logiciel\nGlobex\nLancement du produit en 2021.\nMentorat.\n2019 - 2022\nDéveloppeur\nInitech\nRefonte.\n",
+    );
+    expect(s.experiences).toHaveLength(2); // "en 2021" is prose, not a new entry
+    expect(s.experiences[0]).toMatchObject({ title: "Ingénieur logiciel", organization: "Globex", startDate: "2022", endDate: "Présent" });
+    expect(s.experiences[0].description).toBe("Lancement du produit en 2021.\nMentorat.");
+    expect(s.experiences[1]).toMatchObject({ title: "Développeur", organization: "Initech" });
+  });
+  it("test_R18_entries_are_split_even_when_pdftotext_drops_blank_lines", () => {
+    const before = extractFromText("Expérience\nDev A — Acme\n2020 - 2022\n- Tâche 1\nDev B | Foo\n2018 - 2020\n- Tâche 2\n");
+    expect(before.experiences.map((e) => [e.title, e.organization, e.startDate])).toEqual([["Dev A", "Acme", "2020"], ["Dev B", "Foo", "2018"]]);
+    expect(before.experiences[0].description).toBe("- Tâche 1");
+    const after = extractFromText("Expérience\n2020 - 2022\nDev A — Acme\nCréation d'une API\n2018 - 2020\nDev B\nFoo\nRefonte\n");
+    expect(after.experiences.map((e) => [e.title, e.organization, e.description])).toEqual([["Dev A", "Acme", "Création d'une API"], ["Dev B", "Foo", "Refonte"]]);
+  });
+  it("test_R18_education_without_dates_gives_one_entry_per_line", () => {
+    const s = extractFromText("Études\nMaster Informatique, Université Paris\nBaccalauréat scientifique, Lycée Hugo\n");
+    expect(s.educations.map((e) => e.title)).toEqual(["Master Informatique", "Baccalauréat scientifique"]);
+  });
+  it("test_R18_content_after_another_section_is_not_taken_for_an_experience", () => {
+    const s = extractFromText("Expérience\nDev — Acme\n2020 - 2021\nCompétences\nPython 2019 - 2020\nLangues\nAnglais\n");
+    expect(s.experiences.map((e) => e.title)).toEqual(["Dev"]);
+  });
+  it("test_R18b_scan_without_text_gives_empty_proposals_not_an_error", async () => {
+    const u = await signup();
+    const r = await upload(u.token, await makePdf([]));
+    expect(r.status).toBe(200);
+    expect(r.body.suggestions).toEqual({ profile: {}, experiences: [], educations: [] });
+    expect(await cvRows(u.id)).toHaveLength(1); // the CV itself is still stored
+  });
+  it("test_R18b_pdf_without_known_section_gives_empty_entries", async () => {
+    const u = await signup();
+    const r = await upload(u.token, await makePdf(["Lettre à qui de droit.", "Bonjour."]));
+    expect(r.status).toBe(200);
+    expect(r.body.suggestions.experiences).toEqual([]);
+    expect(r.body.suggestions.educations).toEqual([]);
+  });
+  it("test_R18b_file_that_is_not_a_readable_pdf_gives_400_and_keeps_the_old_cv", async () => {
+    const u = await signup();
+    await upload(u.token, await makePdf(["ancien"]), "old.pdf");
+    expect((await upload(u.token, Buffer.from("just text"), "x.pdf")).status).toBe(400);
+    expect((await upload(u.token, Buffer.alloc(0), "x.pdf")).status).toBe(400);
+    expect((await upload(u.token, Buffer.from("%PDF-1.4\ngarbage that is not a pdf"), "x.pdf")).status).toBe(400);
+    expect((await cvRows(u.id)).map((r) => r.filename)).toEqual(["old.pdf"]);
+  });
+  it("test_R18b_other_content_types_are_refused", async () => {
+    const u = await signup();
+    const r = await call("PUT", "/cv", u.token, Buffer.from("%PDF-1.4"), { "content-type": "image/png" });
+    expect(r.status).toBe(415);
+    expect(await cvRows(u.id)).toEqual([]);
+  });
+});
+
+describe("R16 experiences and educations", () => {
+  const entry = (over: object = {}) => ({ kind: "experience", title: "Dev", organization: "Acme", startDate: "2022", endDate: "2024", description: "API", ...over });
+
+  it("test_R16_create_list_update_delete_in_order", async () => {
+    const u = await signup();
+    const a = (await call("POST", "/entries", u.token, entry({ title: "A" }))).body;
+    const b = (await call("POST", "/entries", u.token, entry({ title: "B" }))).body;
+    await call("POST", "/entries", u.token, entry({ kind: "education", title: "E" }));
+    expect([a.position, b.position]).toEqual([0, 1]);
+    expect((await call("GET", "/entries", u.token)).body.map((e: any) => e.title)).toEqual(["E", "A", "B"]); // by kind, then position
+    const upd = await call("PUT", `/entries/${a.id}`, u.token, { title: "A2", organization: "", description: null });
+    expect(upd.body).toMatchObject({ title: "A2", organization: null, startDate: null, kind: "experience", position: 0 });
+    expect((await call("DELETE", `/entries/${b.id}`, u.token)).status).toBe(204);
+    expect((await entryRows(u.id)).map((e) => e.title)).toEqual(["E", "A2"]);
+  });
+  it("test_R16_reorder_changes_the_order_and_refuses_an_incomplete_or_foreign_list", async () => {
+    const u = await signup();
+    const other = await signup();
+    const ids = [] as string[];
+    for (const t of ["A", "B", "C"]) ids.push((await call("POST", "/entries", u.token, entry({ title: t }))).body.id);
+    const foreign = (await call("POST", "/entries", other.token, entry({ title: "X" }))).body.id;
+    expect((await call("PUT", "/entries/order", u.token, { kind: "experience", ids: [ids[2], ids[0], ids[1]] })).status).toBe(204);
+    expect((await call("GET", "/entries", u.token)).body.map((e: any) => e.title)).toEqual(["C", "A", "B"]);
+    expect((await call("PUT", "/entries/order", u.token, { kind: "experience", ids: [ids[0], ids[1]] })).status).toBe(400);
+    expect((await call("PUT", "/entries/order", u.token, { kind: "experience", ids: [ids[0], ids[1], foreign] })).status).toBe(400);
+    expect((await call("PUT", "/entries/order", u.token, { kind: "experience", ids: [ids[0], ids[0], ids[1]] })).status).toBe(400);
+    expect((await call("GET", "/entries", u.token)).body.map((e: any) => e.title)).toEqual(["C", "A", "B"]);
+  });
+  it("test_R16_invalid_input_gives_400_and_nothing_is_written", async () => {
+    const u = await signup();
+    for (const bad of [entry({ title: "   " }), entry({ kind: "hobby" }), entry({ title: "x".repeat(201) }), { ...entry(), extra: 1 }, entry({ description: "x".repeat(2001) })]) {
+      expect((await call("POST", "/entries", u.token, bad)).status).toBe(400);
+    }
+    expect(await entryRows(u.id)).toEqual([]);
+  });
+  it("test_R16_another_user_cannot_change_or_delete_an_entry_404", async () => {
+    const a = await signup();
+    const b = await signup();
+    const id = (await call("POST", "/entries", a.token, entry())).body.id;
+    expect((await call("PUT", `/entries/${id}`, b.token, { title: "hack" })).status).toBe(404);
+    expect((await call("DELETE", `/entries/${id}`, b.token)).status).toBe(404);
+    expect((await call("GET", "/entries", b.token)).body).toEqual([]);
+    expect((await entryRows(a.id)).map((e) => e.title)).toEqual(["Dev"]);
+  });
+  it("test_R18_validated_proposals_are_imported_all_together_or_not_at_all", async () => {
+    const u = await signup();
+    await call("POST", "/entries", u.token, entry({ title: "Existing" }));
+    const ok = await call("POST", "/entries/import", u.token, { entries: [entry({ title: "I1" }), entry({ kind: "education", title: "I2" }), entry({ title: "I3" })] });
+    expect(ok.status).toBe(201);
+    expect((await entryRows(u.id)).map((e) => `${e.kind}:${e.title}:${e.position}`)).toEqual(["education:I2:0", "experience:Existing:0", "experience:I1:1", "experience:I3:2"]);
+    const bad = await call("POST", "/entries/import", u.token, { entries: [entry({ title: "J1" }), entry({ title: " " })] });
+    expect(bad.status).toBe(400);
+    expect((await entryRows(u.id)).map((e) => e.title)).not.toContain("J1");
+    expect((await call("POST", "/entries/import", u.token, { entries: [] })).status).toBe(400);
+  });
+  it("test_R16_deleting_the_user_deletes_the_entries_and_the_cv", async () => {
+    const u = await signup();
+    await call("POST", "/entries", u.token, entry());
+    await upload(u.token, await makePdf(["x"]));
+    await pool.query("DELETE FROM users WHERE id = $1", [u.id]);
+    expect(await entryRows(u.id)).toEqual([]);
+    expect(await cvRows(u.id)).toEqual([]);
+  });
+});
+
+describe("R19 CV generation", () => {
+  async function filledUser() {
+    const u = await signup();
+    await call("PUT", "/profile", u.token, { firstName: "Jean", lastName: "Dupont", phone: "06 12 34 56 78", city: "Lyon", jobTitle: "Développeur web" });
+    await call("POST", "/entries", u.token, { kind: "experience", title: "Développeur", organization: "Acme", startDate: "2022", endDate: "2024", description: "- API REST\n- Émoji 🎉 ignoré" });
+    await call("POST", "/entries", u.token, { kind: "education", title: "Master Informatique", organization: "Université de Lyon", startDate: "2020", endDate: "2022" });
+    return u;
+  }
+  it("test_R19_generated_pdf_contains_profile_experiences_and_educations", async () => {
+    const u = await filledUser();
+    const r = await call("GET", "/cv/generate", u.token);
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toBe("application/pdf");
+    expect(r.raw.subarray(0, 5).toString()).toBe("%PDF-");
+    const text = await pdfToText(r.raw);
+    for (const expected of ["Jean Dupont", "Développeur web", "06 12 34 56 78", "Lyon", "Développeur - Acme", "2022 - 2024", "API REST", "Master Informatique - Université de Lyon"]) {
+      expect(text, String(expected)).toContain(expected);
+    }
+    expect(text.indexOf("Développeur - Acme")).toBeLessThan(text.indexOf("Master Informatique"));
+    expect(await cvRows(u.id)).toEqual([]); // download only: nothing stored
+  });
+  it("test_R19_generated_pdf_can_be_read_back_by_the_import_extraction", async () => {
+    const u = await filledUser();
+    const text = await pdfToText((await call("GET", "/cv/generate", u.token)).raw);
+    const s = extractFromText(text);
+    expect(s.profile).toMatchObject({ firstName: "Jean", lastName: "Dupont" });
+    expect(s.experiences[0]).toMatchObject({ title: "Développeur", organization: "Acme", startDate: "2022", endDate: "2024" });
+    expect(s.educations[0]).toMatchObject({ title: "Master Informatique", organization: "Université de Lyon" });
+  });
+  it("test_R19_post_makes_the_generated_pdf_the_current_cv_replacing_the_old_one", async () => {
+    const u = await filledUser();
+    await upload(u.token, await makePdf(["ancien"]), "old.pdf");
+    const r = await call("POST", "/cv/generate", u.token);
+    expect(r.status).toBe(201);
+    expect(r.body.filename).toBe("cv-jean-dupont.pdf");
+    expect((await cvRows(u.id)).map((x) => x.filename)).toEqual(["cv-jean-dupont.pdf"]);
+    expect(await pdfToText((await call("GET", "/cv/file", u.token)).raw)).toContain("Jean Dupont");
+  });
+  it("test_R19_without_first_or_last_name_generation_is_refused_with_400", async () => {
+    const u = await signup();
+    expect((await call("GET", "/cv/generate", u.token)).status).toBe(400);
+    expect((await call("POST", "/cv/generate", u.token)).status).toBe(400);
+    expect(await cvRows(u.id)).toEqual([]);
+  });
+  it("test_R19_many_entries_flow_over_several_pages", async () => {
+    const u = await filledUser();
+    const entries = Array.from({ length: 25 }, (_, i) => ({ kind: "experience", title: `Poste ${i}`, organization: "Org", description: "ligne\n".repeat(6) }));
+    await call("POST", "/entries/import", u.token, { entries });
+    const r = await call("GET", "/cv/generate", u.token);
+    expect(r.status).toBe(200);
+    const text = await pdfToText(r.raw);
+    expect(text).toContain("Poste 24");
+    expect((r.raw.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length).toBeGreaterThan(1);
+  });
+});

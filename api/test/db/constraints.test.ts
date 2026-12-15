@@ -86,6 +86,16 @@ describe("R10 constraints", () => {
     expect(await failure(db, sql, [u])).toMatchObject({ code: "23505", constraint: "cvs_user_uq" });
   });
 
+  it("test_R10_cv_entries_kind_title_position_and_user_fk", async () => {
+    const u = await user();
+    const ins = "INSERT INTO cv_entries(user_id, kind, position, title) VALUES ($1, $2, $3, $4)";
+    expect(await failure(db, ins, [u, "hobby", 0, "x"])).toMatchObject({ code: "23514", constraint: "cv_entries_kind_ck" });
+    expect(await failure(db, ins, [u, "experience", -1, "x"])).toMatchObject({ code: "23514", constraint: "cv_entries_position_ck" });
+    expect(await failure(db, ins, [u, "experience", 0, "  "])).toMatchObject({ code: "23514", constraint: "cv_entries_title_not_blank_ck" });
+    expect(await failure(db, ins, ["00000000-0000-0000-0000-000000000000", "experience", 0, "x"])).toMatchObject({ code: "23503", constraint: "cv_entries_user_fk" });
+    expect(await failure(db, ins, [u, "education", 0, "Master"])).toBeNull();
+  });
+
   it("test_R10_foreign_key_rejects_unknown_parent", async () => {
     const err = await failure(db, "INSERT INTO companies(user_id, name) VALUES (gen_random_uuid(), 'Ghost')");
     expect(err).toMatchObject({ code: "23503", constraint: "companies_user_fk" });

@@ -4,6 +4,7 @@ import {
   customType,
   foreignKey,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -21,6 +22,7 @@ const userId = () => uuid("user_id").notNull();
 export const APPLICATION_STATUSES = ["draft", "applied", "interview", "offer", "rejected", "withdrawn"] as const;
 export const EVENT_TYPES = ["applied", "status_changed"] as const;
 export const MAX_CV_BYTES = 5 * 1024 * 1024;
+export const ENTRY_KINDS = ["experience", "education"] as const;
 
 const inList = (column: string, values: readonly string[]) =>
   sql.raw(`${column} IN (${values.map((v) => `'${v}'`).join(", ")})`);
@@ -185,5 +187,29 @@ export const cvs = pgTable(
     unique("cvs_user_uq").on(t.userId),
     check("cvs_mime_type_ck", sql`${t.mimeType} = 'application/pdf'`),
     check("cvs_size_ck", sql`octet_length(${t.data}) <= ${sql.raw(String(MAX_CV_BYTES))}`),
+  ],
+);
+
+// R16: ordered experiences and educations, one table with a closed `kind`.
+export const cvEntries = pgTable(
+  "cv_entries",
+  {
+    id: id(),
+    userId: userId(),
+    kind: text("kind").notNull(),
+    position: integer("position").notNull(),
+    title: text("title").notNull(),
+    organization: text("organization"),
+    startDate: text("start_date"),
+    endDate: text("end_date"),
+    description: text("description"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ name: "cv_entries_user_fk", columns: [t.userId], foreignColumns: [users.id] }).onDelete("cascade"),
+    check("cv_entries_kind_ck", inList("kind", ENTRY_KINDS)),
+    check("cv_entries_position_ck", sql`${t.position} >= 0`),
+    check("cv_entries_title_not_blank_ck", sql`length(btrim(${t.title})) > 0`),
+    index("cv_entries_user_kind_position_idx").on(t.userId, t.kind, t.position),
   ],
 );
