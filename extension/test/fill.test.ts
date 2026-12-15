@@ -30,6 +30,13 @@ describe("R21 recognition order", () => {
     runFill(document, data);
     expect([$("#x").value, $("#y").value]).toEqual(["Pierre", "Dupont"]);
   });
+  it("test_R21_full_name_and_location_labels_seen_on_a_real_lever_form", () => {
+    page(`<label for="n">Full name✱</label><input id="n" name="name"><label for="l">Current location</label><input id="l" name="location">`);
+    const r = runFill(document, data);
+    expect($("#n").value).toBe("Pierre Dupont");
+    expect($("#l").value).toBe("Lyon");
+    expect(r.unrecognized).toHaveLength(0);
+  });
   it("test_R21_saved_mapping_beats_detection", () => {
     page(`<input id="q1" name="email">`);
     runFill(document, { ...data, mappings: [{ selector: "#q1", profileKey: "city" }] });

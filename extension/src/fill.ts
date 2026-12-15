@@ -17,12 +17,14 @@ const AUTOCOMPLETE: Record<string, ProfileKey> = {
   "address-level2": "city", url: "websiteUrl", "organization-title": "jobTitle",
 };
 // Order matters: the first matching key wins (firstName before lastName because of "nom").
-const KEYWORDS: [ProfileKey, RegExp][] = [
+type Key = ProfileKey | "fullName"; // fullName = firstName + lastName, for a single "Full name" field
+const KEYWORDS: [Key, RegExp][] = [
+  ["fullName", /full.?name|nom complet|nom et prenom|prenom et nom|nom prenom|prenom nom|^name$/],
   ["firstName", /prenom|first.?name|given.?name|fname/],
   ["lastName", /nom de famille|last.?name|family.?name|surname|lname|\bnom\b/],
   ["email", /e-?mail|courriel/],
   ["phone", /phone|telephone|\btel\b|mobile|portable/],
-  ["city", /\bville\b|\bcity\b|localite/],
+  ["city", /\bville\b|\bcity\b|localite|\blocation\b|localisation/],
   ["linkedinUrl", /linkedin/],
   ["websiteUrl", /github|site.?web|website|portfolio/],
   ["jobTitle", /intitule du poste|job.?title|poste recherche|titre recherche/],
@@ -53,7 +55,7 @@ export function selectorOf(el: Element): string {
 }
 
 /** R21: autocomplete, then label, name, id, placeholder. Returns the profile key or null. */
-export function detectKey(el: Control): ProfileKey | null {
+export function detectKey(el: Control): Key | null {
   const auto = (el.getAttribute("autocomplete") ?? "").split(/\s+/).pop() ?? "";
   if (AUTOCOMPLETE[auto]) return AUTOCOMPLETE[auto];
   for (const hint of [labelOf(el), el.getAttribute("name"), el.id, el.getAttribute("placeholder")]) {
@@ -106,7 +108,7 @@ export function runFill(doc: Document, data: FillData, filledNodes: Map<string, 
     const label = labelOf(el) || el.getAttribute("placeholder") || el.getAttribute("name") || el.id || "(champ sans nom)";
     const saved = data.mappings.find((m) => m.selector === selector); // saved mapping wins (R21)
     const key = saved?.profileKey ?? detectKey(el);
-    let value = key ? data.profile[key as ProfileKey] : undefined;
+    let value = key === "fullName" ? [data.profile.firstName, data.profile.lastName].filter(Boolean).join(" ") : key ? data.profile[key as ProfileKey] : undefined;
     let usedKey: string | null = key;
     if (!value) {
       const answer = matchAnswer(el, data.answers);
