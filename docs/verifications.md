@@ -85,6 +85,7 @@ curl -s -X POST localhost:3000/cv/tailored -H "authorization: Bearer $TOKEN" -H 
   -d '{"entryIds":["<id>"],"jobTitle":"Développeur React"}' -o adapte.pdf                              # R38
 ```
 Démo de la transaction R40 (pour l'oral) : `test_R40_if_storing_the_cv_fails_nothing_is_kept_…` remplace le générateur de PDF par un fichier de 5 Mo + 1 octet. L'API écrit l'entreprise, l'offre, la candidature, les réponses, l'événement, puis le CV : le `CHECK application_cvs_size_ck` refuse la dernière écriture et `db.transaction` annule tout (réponse `400 constraint_violation`, aucune ligne conservée). Voir `docs/explications/cv-adapte-a-l-offre.md`.
+Sur de vraies offres (pages publiques, sans connexion, compte de test supprimé à la fin) : `OFFER_URLS=<url1>,<url2> OFFERS_CV=<cv.pdf> OFFERS_LOG=rapport.txt npm run e2e -- offers` (dans `extension/`) ouvre chaque offre dans Firefox, lit la page comme la popup, appelle `/cv/tailor` et écrit le rapport (titre, projets retenus, compétences triées, mots trouvés). La popup elle-même n'est pas automatisable.
 Limites connues : le score compte des mots (un mot rare comme « Docker » est discriminant, « Python » dans toutes les offres l'est moins) ; d'où la validation obligatoire. Sur une page dont l'offre se charge après coup (application monopage) ou dans une iframe, seul le titre est lu : le résultat est alors pauvre.
 
 ## Extension — contrôles manuels (Pierre-Antoine)
