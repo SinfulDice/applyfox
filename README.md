@@ -20,6 +20,9 @@ cd api && npm ci && npm test      # contraintes, droits d'api_user, API, CV (R16
 ./scripts/check-deploy.sh         # Compose, persistance, secrets (R1, R2, R5)
 ```
 
+## IA (optionnelle)
+Sans clé, tout fonctionne par mots-clés. Avec une passerelle compatible OpenAI : `AI_API_KEY`, `AI_MODEL` (et `AI_BASE_URL`) dans `.env`, puis cocher « Utiliser l'IA » dans les options. Détails : [docs/config/ai-gateway.md](docs/config/ai-gateway.md).
+
 ## L'API
 Lancée par `docker compose up -d` sur `http://127.0.0.1:3000` (`/health`). Elle lit les CV importés avec `pdftotext` (poppler, installé dans l'image) : voir [CV : import et génération](docs/explications/cv-import-et-generation.md).
 

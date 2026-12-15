@@ -155,4 +155,23 @@ describe("the extension loaded in Firefox", () => {
     await driver.wait(until.elementLocated(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]")), 10_000);
     expect(await driver.findElements(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]"))).toHaveLength(1);
   }, 90_000);
+  it("test_R43_R47_the_ai_is_off_by_default_and_the_cv_analysis_button_needs_it", async () => {
+    await driver.navigate().refresh();
+    await driver.wait(until.elementLocated(By.xpath("//h2[text()='Intelligence artificielle']")), 10_000);
+    const box = By.xpath('//label[contains(., "Utiliser l\'IA")]/input');
+    const analyse = By.xpath('//button[text()="Améliorer avec l\'IA"]');
+    expect(await driver.findElement(box).isSelected()).toBe(false); // off by default
+    expect(await driver.findElements(analyse)).toHaveLength(0);
+    if (!(await driver.findElement(box).isEnabled())) return; // the server has no AI key: the switch is disabled, nothing more to check
+    await driver.findElement(box).click();
+    await driver.wait(until.elementLocated(By.xpath("//div[text()='IA activée.']")), 10_000);
+    expect(await driver.findElement(box).isSelected()).toBe(true);
+    expect(await driver.findElements(analyse)).toHaveLength(1); // a CV is stored by the previous test; the button is never clicked here
+    await driver.navigate().refresh(); // the choice is kept on the server
+    await driver.wait(until.elementLocated(By.xpath("//h2[text()='Intelligence artificielle']")), 10_000);
+    expect(await driver.findElement(box).isSelected()).toBe(true);
+    await driver.findElement(box).click();
+    await driver.wait(until.elementLocated(By.xpath("//div[text()='IA désactivée.']")), 10_000);
+    expect(await driver.findElements(analyse)).toHaveLength(0);
+  }, 90_000);
 });

@@ -149,6 +149,8 @@ export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, ai
     const [cv] = await db.select({ data: cvs.data }).from(cvs).where(eq(cvs.userId, req.userId));
     if (!cv) return reply.code(404).send({ error: "not_found" });
     const text = await pdfToText(cv.data, "content").catch((e) => { if (e instanceof InvalidPdfError) throw httpError(400, "invalid pdf"); throw e; });
+    // A CV with no readable text (a scan): nothing to analyse, so no call is made and none is counted (R47).
+    if (text.trim().length < 50) return { suggestions: { profile: {}, experiences: [], educations: [], projects: [], skills: [], languages: [], interests: [] }, source: "none" };
     const suggestions = await useAi(db, ai, req.userId, aiLimit, (c) => analyzeCv(c.complete, text));
     return { suggestions, source: "ai" };
   });

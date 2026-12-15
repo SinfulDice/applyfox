@@ -1,18 +1,19 @@
 # Configuration : passerelle IA (`https://ai.chalumoid.fr/v1`)
 
-Statut : **préparation**. Les fonctions IA ne sont pas encore codées ; ce document dit où mettre la clé et ce que ça implique.
+Statut : **en service** (R41–R47). Voir [l'IA optionnelle](../explications/ia.md). Ce document dit où mettre la clé et ce que ça implique.
 
 ## Ce qu'on sait de la passerelle
 - URL de base : `https://ai.chalumoid.fr/v1`. Elle ressemble à un proxy de modèles (en-tête `x-llm-proxy-overhead-duration-ms`), qui répond `401 Authorization header missing` sans clé.
 - Routes vues : `/v1/models`, `/v1/chat/completions`, `/v1/messages` (toutes `401` sans clé). On utilisera `/v1/chat/completions`, le format le plus répandu, avec l'en-tête `Authorization: Bearer <clé>`.
-- Les modèles disponibles ne sont connus qu'avec la clé : `curl -H "Authorization: Bearer $AI_API_KEY" https://ai.chalumoid.fr/v1/models` (à lancer par toi ; la clé ne se colle pas dans une conversation).
+- Les modèles disponibles (`Gemma-4-12b`, `Qwen4` le 2026-12-15) ne sont connus qu'avec la clé : `curl -H "Authorization: Bearer $AI_API_KEY" https://ai.chalumoid.fr/v1/models` (à lancer par toi ; la clé ne se colle pas dans une conversation).
 
 ## Variables (service `api`, via `.env`)
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `AI_API_KEY` | la clé de la passerelle | vide : IA désactivée |
 | `AI_BASE_URL` | l'adresse de la passerelle | `https://ai.chalumoid.fr/v1` |
-| `AI_MODEL` | le nom du modèle (une valeur de `/v1/models`) | vide : IA désactivée |
+| `AI_MODEL` | le nom du modèle (une valeur de `/v1/models`) ; retenu : `Gemma-4-12b` | vide : IA désactivée |
+| `AI_DAILY_LIMIT` | appels IA par utilisateur et par jour | 30 |
 
 À ajouter dans `.env` (jamais dans le dépôt) :
 ```

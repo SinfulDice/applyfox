@@ -1,5 +1,6 @@
+import { aiErrorMessage, aiNoteMessage, aiUsable, valueForKey } from "./ai.js";
 import {
-  ApiError, STATUS_LABELS, type ProfileKey, type TailorItem, type TailorProposal, type TailorSelection,
+  ApiError, STATUS_LABELS, type AiStatus, type OfferInfo, type ProfileKey, type TailorItem, type TailorProposal, type TailorSelection,
   api, downloadFrom, fetchCvFile, fetchTailoredCv, getToken, h, PROFILE_FIELDS,
 } from "./api.js";
 import type { FillData, FillReport } from "./fill.js";
@@ -43,6 +44,9 @@ async function mainView() {
   let applyShown = false;
   const site = siteOfTab();
   let memory: TailorMemory | null = site ? await loadMemory(site) : null; // R39: the last tailored CV for this site (2 h)
+  const aiOn = aiUsable(await api<AiStatus>("/ai/status").catch(() => null)); // R43: configured, switched on, calls left
+  let lastOffer: { title: string; titles: string[]; text: string } | null = null; // what was read on the page (R35)
+  let offerInfo: Promise<OfferInfo | null> | null = null; // R45: the AI reads the offer once per popup
   const status = h("div", { className: "msg" });
   const cvStatus = h("div", { className: "msg" });
   const setStatus = (text: string, cls = "") => { status.className = `msg ${cls}`; status.textContent = text; };
@@ -97,6 +101,7 @@ async function mainView() {
       try {
         await browser.scripting.executeScript({ target: { tabId: tab!.id! }, files: ["content.js"] });
         const offer = await sendToTab<{ title: string; titles: string[]; text: string }>({ type: "offer" }); // R35
+        lastOffer = offer;
         showTailor(await api<TailorProposal>("/cv/tailor", "POST", offer), tab!.url!); // R36-R37: reads only
       } catch (e) {
         setStatus(e instanceof ApiError ? "Erreur de l'API." : "Impossible de lire la page.", "err");
@@ -168,12 +173,41 @@ async function mainView() {
       if (item.kind !== kind) { kind = item.kind; list.append(h("h4", { textContent: KIND_LABELS[kind] ?? kind })); }
       const box = h("input", { type: "checkbox", checked: item.kept });
       boxes.push({ item, box });
+      // R41: with the AI, the reason it gave; otherwise the words found (R36)
+      const why = item.reason || item.matched.join(", ");
       list.append(h("label", { className: "check" }, box, h("span", { textContent: item.title }),
-        ...(item.matched.length ? [h("span", { className: "found", textContent: ` · ${item.matched.join(", ")}` })] : []),
+        ...(why ? [h("span", { className: "found", textContent: ` · ${why}` })] : []),
         ...(item.kept ? [] : [h("span", { className: "found", textContent: " · retiré (hors des 3 meilleurs)" })])));
     }
     const result = h("div", { className: "msg" });
-    const selection = (): TailorSelection => ({ entryIds: boxes.filter((b) => b.box.checked).map((b) => b.item.id), jobTitle: title.value.trim() || null });
+    // R42: the summary written by the AI, shown in an editable field; used only if the user keeps it ticked.
+    const summaryBox = h("div");
+    let summaryArea: HTMLTextAreaElement | null = null;
+    let useSummary: HTMLInputElement | null = null;
+    const summaryButton = h("button", {
+      textContent: "Proposer un résumé (IA)",
+      onclick: async () => {
+        summaryButton.disabled = true;
+        summaryBox.replaceChildren(h("div", { className: "msg", textContent: "Rédaction en cours…" }));
+        try {
+          const r = await api<{ summary: string; warnings: string[] }>("/cv/tailor/summary", "POST", {
+            title: title.value || proposal.jobTitle, text: lastOffer?.text ?? "", entryIds: boxes.filter((b) => b.box.checked).map((b) => b.item.id),
+          });
+          summaryArea = h("textarea", { value: r.summary, rows: 4, maxLength: 600 });
+          useSummary = h("input", { type: "checkbox", checked: true });
+          summaryBox.replaceChildren(
+            h("label", { textContent: "Résumé proposé (modifiable)" }), summaryArea,
+            ...(r.warnings.length ? [h("div", { className: "msg warn", textContent: `À vérifier : ni votre CV ni l'offre ne contiennent : ${r.warnings.join(", ")}.` })] : []),
+            h("label", { className: "check" }, useSummary, "Utiliser ce résumé dans ce CV (votre profil n'est pas modifié)"),
+          );
+        } catch (e) { summaryBox.replaceChildren(h("div", { className: "msg err", textContent: aiErrorMessage(e) })); }
+        finally { summaryButton.disabled = false; }
+      },
+    });
+    const selection = (): TailorSelection => {
+      const summary = summaryArea && useSummary?.checked ? summaryArea.value.trim() : "";
+      return { entryIds: boxes.filter((b) => b.box.checked).map((b) => b.item.id), jobTitle: title.value.trim() || null, ...(summary ? { summary } : {}) };
+    };
     const fail = (e: unknown) => { result.className = "msg err"; result.textContent = e instanceof ApiError && e.status === 404 ? "Une entrée a été supprimée : relancez « Adapter »." : "Génération impossible."; };
     const attach = h("button", {
       className: "primary", textContent: "Joindre à la page",
@@ -198,9 +232,12 @@ async function mainView() {
     });
     tailorBox.replaceChildren(
       h("h2", { textContent: "CV adapté à l'offre" }),
+      ...(proposal.source === "ai" ? [h("div", { className: "ai-note", textContent: "Tri fait par l'IA : la raison est indiquée pour chaque entrée." })] : []),
+      ...(aiNoteMessage(proposal.aiNote) ? [h("div", { className: "msg warn", textContent: aiNoteMessage(proposal.aiNote)! })] : []),
       ...(proposal.lowMatch ? [h("div", { className: "msg warn", textContent: "Correspondance faible avec l'offre : le tri est peu fiable, vérifiez la sélection." })] : []),
       h("label", { textContent: "Titre du CV" }), title,
       h("p", { className: "hint", textContent: "Décochez ce que vous ne voulez pas. Rien n'est généré avant votre clic." }), list,
+      ...(aiOn ? [summaryButton, summaryBox] : []),
       h("div", { className: "actions" }, attach, download), result,
     );
   }
@@ -210,6 +247,7 @@ async function mainView() {
     unrecognizedBox.replaceChildren();
     if (!report.unrecognized.length) return;
     const list = h("ul");
+    const selects = new Map<string, HTMLSelectElement>();
     for (const f of report.unrecognized) {
       const select = h("select", {}, h("option", { value: "", textContent: "Choisir…" }),
         ...PROFILE_FIELDS.map(([k, l]) => h("option", { value: k, textContent: l })),
@@ -224,9 +262,34 @@ async function mainView() {
         await api("/mappings", "PUT", { domain: new URL(tab!.url!).hostname, selector: f.selector, profileKey: select.value });
         select.disabled = true;
       };
+      selects.set(f.selector, select);
       list.append(h("li", {}, h("span", { className: "title", title: f.label, textContent: f.label }), select));
     }
-    unrecognizedBox.append(h("h2", { textContent: "Champs à compléter" }), list);
+    // R46: the AI sees only the labels of the fields (a short number each, never the selectors) and picks a profile key.
+    const guess = h("button", {
+      textContent: "Deviner avec l'IA",
+      onclick: async () => {
+        guess.disabled = true;
+        try {
+          const fields = report.unrecognized.slice(0, 40);
+          const { matches } = await api<{ matches: { id: string; profileKey: string }[] }>("/ai/fields", "POST", { fields: fields.map((f, i) => ({ id: String(i), label: f.label })) });
+          let filled = 0;
+          for (const m of matches) {
+            const field = fields[Number(m.id)];
+            const value = field && valueForKey(data.profile as Record<string, string | null | undefined>, m.profileKey);
+            if (!field || !value) continue;
+            const res = await sendToTab<{ ok: boolean }>({ type: "fillOne", selector: field.selector, value, key: m.profileKey });
+            if (!res.ok) continue;
+            await api("/mappings", "PUT", { domain: new URL(tab!.url!).hostname, selector: field.selector, profileKey: m.profileKey }); // R25: remembered for this site
+            const select = selects.get(field.selector);
+            if (select) { select.disabled = true; select.title = "Rempli avec l'IA"; }
+            filled++;
+          }
+          setStatus(filled ? `${filled} champ(s) rempli(s) avec l'IA : à vérifier.` : "L'IA n'a rien reconnu.", filled ? "ok" : "warn");
+        } catch (e) { setStatus(aiErrorMessage(e), "err"); } finally { guess.disabled = false; }
+      },
+    });
+    unrecognizedBox.append(h("h2", { textContent: "Champs à compléter" }), list, ...(aiOn ? [guess] : []));
   }
 
   // R28: one request that saves company, offer, application, answers and event together.
@@ -241,6 +304,21 @@ async function mainView() {
     const company = h("input", { value: info.company });
     const title = h("input", { value: (offerOverride?.title || info.title).slice(0, 300) });
     const msg = h("div", { className: "msg" });
+    // R45: the AI reads the offer and proposes the company and the job title; what the user typed is never overwritten.
+    const aiHint = h("div", { className: "ai-note" });
+    let companyTyped = false, titleTyped = false;
+    company.oninput = () => { companyTyped = true; };
+    title.oninput = () => { titleTyped = true; };
+    if (aiOn) {
+      offerInfo ??= sendToTab<{ title: string; titles: string[]; text: string }>({ type: "offer" })
+        .then((offer) => api<OfferInfo>("/ai/offer", "POST", offer)).catch(() => null);
+      void offerInfo.then((found) => {
+        if (!found) return;
+        if (found.company && !companyTyped) company.value = found.company;
+        if (found.jobTitle && !titleTyped && !offerOverride?.title) title.value = found.jobTitle;
+        if (found.company || found.jobTitle) aiHint.textContent = "Entreprise et poste lus par l'IA : vérifiez-les.";
+      });
+    }
     const button = h("button", {
       textContent: "J'ai postulé",
       onclick: async () => {
@@ -258,7 +336,7 @@ async function mainView() {
       },
     });
     applyBox.replaceChildren(h("h2", { textContent: "Enregistrer la candidature" }),
-      h("label", { textContent: "Entreprise" }), company, h("label", { textContent: "Poste" }), title, button, msg);
+      h("label", { textContent: "Entreprise" }), company, h("label", { textContent: "Poste" }), title, aiHint, button, msg);
   }
 
   const apps = h("div");

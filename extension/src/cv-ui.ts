@@ -1,8 +1,10 @@
 // Options page: CV import (R17-R18), the lists behind the CV (R16), CV generation (R19).
 import {
   ApiError, PROFILE_FIELDS, api, downloadFrom, h, uploadCv,
-  type CvMeta, type Entry, type EntryKind, type EntrySuggestion, type ProfileKey, type Suggestions,
+  type AiStatus, type CvMeta, type Entry, type EntryKind, type EntrySuggestion, type ProfileKey, type Suggestions,
 } from "./api.js";
+
+import { aiErrorMessage, aiUsable } from "./ai.js";
 
 type Profile = Record<string, string | null>;
 const MAX_CV_BYTES = 5 * 1024 * 1024;
@@ -63,9 +65,9 @@ function entryInputs(cfg: KindConfig, initial: Partial<EntrySuggestion>) {
 
 // ---------- R18: proposals the user validates ----------
 
-function suggestionsPanel(s: Suggestions, profile: Profile, existing: Entry[], onSaved: (msg: string) => void) {
+function suggestionsPanel(s: Suggestions, profile: Profile, existing: Entry[], onSaved: (msg: string) => void, heading = "Propositions tirées du CV") {
   const msg = h("div", { className: "msg" });
-  const root = h("div", { className: "proposals" }, h("h3", { textContent: "Propositions tirées du CV" }));
+  const root = h("div", { className: "proposals" }, h("h3", { textContent: heading }));
   const same = (a: string, b: string) => a.replace(/[\s.-]/g, "").toLowerCase() === b.replace(/[\s.-]/g, "").toLowerCase();
 
   const fields: { key: ProfileKey | "summary"; box: HTMLInputElement; input: HTMLInputElement | HTMLTextAreaElement }[] = [];
@@ -127,9 +129,10 @@ function suggestionsPanel(s: Suggestions, profile: Profile, existing: Entry[], o
 
 // ---------- R17 + R19: current CV, import, generation ----------
 
-export async function cvView(profile: Profile, refresh: (msg?: string) => Promise<void>) {
+export async function cvView(profile: Profile, ai: AiStatus, refresh: (msg?: string) => Promise<void>) {
   const msg = h("div", { className: "msg" });
   const proposals = h("div");
+  const aiBox = h("div");
   let cv: CvMeta | null = null;
   const existing = await api<Entry[]>("/entries");
   try { cv = await api<CvMeta>("/cv"); } catch (e) { if (!(e instanceof ApiError && e.status === 404)) throw e; }
@@ -151,9 +154,30 @@ export async function cvView(profile: Profile, refresh: (msg?: string) => Promis
         const { suggestions } = await uploadCv(f);
         say(msg, "CV enregistré. Vérifiez les propositions ci-dessous.", "ok");
         proposals.replaceChildren(suggestionsPanel(suggestions, profile, existing, (m) => void refresh(m)));
+        showAiButton();
       } catch (e) { say(msg, describeError(e), "err"); }
     },
   });
+
+  // R47: the AI reads the whole stored CV. Never automatic, and the user is told what is sent.
+  function showAiButton() {
+    if (!aiUsable(ai)) { aiBox.replaceChildren(); return; }
+    aiBox.replaceChildren(
+      h("p", { className: "hint", textContent: "Le CV est mal lu (sections manquantes, CV sur plusieurs colonnes) ? L'IA peut le relire. Attention : le texte complet du CV, coordonnées comprises, est envoyé à la passerelle IA." }),
+      h("button", {
+        textContent: "Améliorer avec l'IA",
+        onclick: async () => {
+          say(msg, "Analyse du CV par l'IA…");
+          try {
+            const { suggestions } = await api<{ suggestions: Suggestions }>("/cv/analyze-ai", "POST");
+            say(msg, "Propositions de l'IA : chaque valeur a été retrouvée dans votre CV. Vérifiez-les.", "ok");
+            proposals.replaceChildren(suggestionsPanel(suggestions, profile, existing, (m) => void refresh(m), "Propositions de l'IA"));
+          } catch (e) { say(msg, aiErrorMessage(e), "err"); }
+        },
+      }),
+    );
+  }
+  if (cv) showAiButton();
 
   const generate = h("div", {},
     h("button", { textContent: "Générer un CV (PDF)", onclick: () => downloadFrom("/cv/generate").catch((e) => say(msg, describeError(e), "err")) }),
@@ -166,7 +190,7 @@ export async function cvView(profile: Profile, refresh: (msg?: string) => Promis
 
   return [
     h("h2", { textContent: "CV" }), current,
-    h("label", { textContent: "Fichier PDF (5 Mo maximum)" }), file, importButton, proposals,
+    h("label", { textContent: "Fichier PDF (5 Mo maximum)" }), file, importButton, proposals, aiBox,
     h("h3", { textContent: "Générer depuis le profil" }),
     h("p", { className: "hint", textContent: "Utilise le profil et les listes ci-dessous. Enregistrez-les d'abord." }), generate, msg,
   ];

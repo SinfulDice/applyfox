@@ -1,9 +1,29 @@
-import { ApiError, api, clearToken, getToken, h, PROFILE_FIELDS, setToken } from "./api.js";
+import { ApiError, type AiStatus, api, clearToken, getToken, h, PROFILE_FIELDS, setToken } from "./api.js";
 import { KINDS, cvView, entriesView } from "./cv-ui.js";
 
 const app = document.getElementById("app")!;
 type Profile = Record<string, string | null>;
 type Answer = { id: string; key: string; text: string };
+
+// R43: the AI is off until the user switches it on here, and says what is sent.
+function aiView(ai: AiStatus, refresh: (msg?: string) => Promise<void>) {
+  const msg = h("div", { className: "msg" });
+  const box = h("input", { type: "checkbox", checked: ai.enabled, disabled: !ai.available });
+  box.onchange = async () => {
+    try { await api("/profile", "PUT", { aiEnabled: box.checked }); await refresh(box.checked ? "IA activée." : "IA désactivée."); }
+    catch { box.checked = !box.checked; msg.className = "msg err"; msg.textContent = "Réglage non enregistré."; }
+  };
+  return [
+    h("h2", { textContent: "Intelligence artificielle" }),
+    h("p", { className: "hint", textContent: "Désactivée par défaut. Activée, elle aide à choisir ce qui va dans le CV adapté, rédige un résumé que vous corrigez, lit l'offre pour préremplir « J'ai postulé » et devine les champs que l'extension ne connaît pas. Sans elle, tout fonctionne par mots-clés." }),
+    h("label", { className: "check" }, box, "Utiliser l'IA"),
+    h("ul", { className: "hint plain" },
+      h("li", { textContent: "Envoyé à la passerelle : le texte de l'offre et les faits de votre CV (intitulés, structures, descriptions), les libellés des champs d'un formulaire." }),
+      h("li", { textContent: "Jamais envoyé : votre nom, email, téléphone, ville, liens. Une seule exception, que vous déclenchez vous-même : « Améliorer avec l'IA » envoie le texte complet du CV." })),
+    h("p", { className: ai.available ? "hint" : "msg warn", textContent: ai.available ? `Appels restants aujourd'hui : ${ai.remaining} sur ${ai.limit}.` : "L'IA n'est pas configurée sur ce serveur (clé absente)." }),
+    msg,
+  ];
+}
 
 const card = (id: string, ...children: Node[]) => h("section", { className: "card", id }, ...children);
 
@@ -90,11 +110,13 @@ async function render(notice = "") {
       onclick: async () => { try { await api("/auth/logout", "POST"); } finally { await clearToken(); await render(); } },
     });
     const profileData = await api<Profile>("/profile");
+    const ai = await api<AiStatus>("/ai/status");
     // One card per section; the ids are the targets of the navigation in the header.
     app.replaceChildren(
       ...(notice ? [h("div", { className: "msg ok", textContent: notice })] : []),
       card("profil", ...profileView(profileData)),
-      card("cv", ...(await cvView(profileData, render))),
+      card("ia", ...aiView(ai, render)),
+      card("cv", ...(await cvView(profileData, ai, render))),
       card("listes", h("h2", { textContent: "Listes du CV" }), ...(await Promise.all(KINDS.map(entriesView)))),
       card("reponses", ...(await answersView())),
       card("compte", h("h2", { textContent: "Compte" }), logout),

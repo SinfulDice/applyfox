@@ -99,3 +99,5 @@ details.list[open] > summary { border-bottom: 1px solid var(--line); margin-bott
 .tailor-list h4 { margin: 10px 0 0; }
 .found { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 4px; }
 li button { margin: 0; padding: 2px 8px; }
+ul.plain { padding-left: 18px; list-style: disc; } ul.plain li { display: list-item; border: 0; padding: 2px 0; justify-content: flex-start; }
+.ai-note { font-size: 12px; color: var(--muted); margin: 4px 0; } .ai-badge { font-size: 11px; font-weight: 600; color: var(--accent-dark); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }

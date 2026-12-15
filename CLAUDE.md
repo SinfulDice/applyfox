@@ -31,4 +31,5 @@ Le sujet est dans `consignes/sujet.md`. Il prime sur les règles du hub. En cas 
 - Le script `docker/db-init/` ne tourne qu'à la création du volume : changer `API_DB_PASSWORD` demande `docker compose down -v`.
 - Tests API hors Docker : `pdftotext` requis (`sudo apt install poppler-utils`) ; `pdftotext` ne rend pas les lignes vides, l'extraction (`api/src/cv/extract.ts`) n'en dépend pas.
 - Le téléchargement de PDF passe par `browser.downloads` (permission `downloads`) : pas de `.click()` dans `src/` (test R26).
+- IA optionnelle : `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL` dans `.env` (serveur seulement, R5) ; sans clé tout marche par mots-clés. Vérification réelle : `node scripts/live-ai-check.mjs`. Les tests IA n'appellent jamais le réseau (faux fournisseur).
 - Ne pas lire `.env` ; les tests le chargent eux-mêmes. 
