@@ -128,6 +128,9 @@ export function runFill(doc: Document, data: FillData, filledNodes: Map<string, 
 
 // ---- R24: attach the current CV to the page's file field ----
 
+/** File fields that received a CV from us: a later (tailored) CV may replace it, a file the user chose never. */
+const attachedByUs = new WeakSet<HTMLInputElement>();
+
 const CV_HINT = /\bcv\b|curriculum|resume/;
 const OTHER_DOCUMENT = /lettre|cover|motivation|portfolio|photo|diplome|attestation/;
 
@@ -152,7 +155,7 @@ const hintOf = (el: HTMLInputElement) => norm([labelOf(el), el.name, el.id, el.g
  */
 export function findCvField(doc: Document): { input: HTMLInputElement; label: string } | null {
   const candidates = Array.from(doc.querySelectorAll<HTMLInputElement>('input[type="file"]')).filter(
-    (el) => !el.disabled && acceptsPdf(el) && (el.files?.length ?? 0) === 0,
+    (el) => !el.disabled && acceptsPdf(el) && ((el.files?.length ?? 0) === 0 || attachedByUs.has(el)),
   );
   const withHint = candidates.map((input) => ({ input, hint: hintOf(input) }));
   const pick =
@@ -169,8 +172,25 @@ export function attachCv(doc: Document, file: File): { attached: boolean; label?
   const transfer = new (doc.defaultView as Window & typeof globalThis).DataTransfer();
   transfer.items.add(file);
   field.input.files = transfer.files;
+  attachedByUs.add(field.input);
   field.input.dispatchEvent(new Event("input", { bubbles: true }));
   field.input.dispatchEvent(new Event("change", { bubbles: true }));
   if (field.input.offsetParent !== null) mark(field.input, GREEN);
   return { attached: true, label: field.label };
+}
+
+// ---- R35: read the job offer from the page ----
+
+export const MAX_OFFER_TEXT = 20_000;
+const BLOCKS = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, br, tr, td, th, section, article, header, main, dt, dd, blockquote, pre, label, button, option";
+
+/** Title (first h1, else the page title) and visible text of an offer page, without scripts, menus and footers. */
+export function readOffer(doc: Document): { title: string; text: string } {
+  const title = (doc.querySelector("h1")?.textContent ?? "").replace(/\s+/g, " ").trim() || doc.title.trim();
+  const body = doc.body.cloneNode(true) as HTMLElement;
+  body.querySelectorAll("script, style, noscript, svg, template, nav, footer").forEach((n) => n.remove());
+  // textContent glues neighbouring blocks ("Dev" + "Vous" = "DevVous"): put a space around each block.
+  body.querySelectorAll(BLOCKS).forEach((n) => { n.before(" "); n.after(" "); });
+  const text = (body.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_OFFER_TEXT);
+  return { title: title.slice(0, 300), text };
 }

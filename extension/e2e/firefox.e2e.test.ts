@@ -64,6 +64,24 @@ describe("CV attached to a file field in a real Firefox", () => {
   }, 60_000);
 });
 
+describe("job offer reading and CV replacement in a real Firefox", () => {
+  it("test_R35_R39_offer_is_read_and_the_tailored_cv_replaces_ours_but_not_the_users_file", async () => {
+    const page = await servePage(
+      `<!doctype html><html lang="fr"><head><title>Carrières</title></head><body><nav>Menu</nav><main><h1>Développeur React H/F</h1><p>Vous maîtrisez React</p><p>et Docker.</p>
+       <label for="c">Votre CV</label><input type="file" id="c"></main><footer>Mentions</footer></body></html>`, "");
+    try {
+      await driver.get(page.url);
+      await driver.executeScript(await bundle("src/fill.ts", "AF"));
+      expect(await driver.executeScript(`return AF.readOffer(document);`)).toEqual({ title: "Développeur React H/F", text: "Développeur React H/F Vous maîtrisez React et Docker. Votre CV" });
+      const names = `const f = document.getElementById("c").files; return Array.from(f).map((x) => x.name).join(",");`;
+      await driver.executeScript(`AF.attachCv(document, new File(["a"], "cv-courant.pdf", { type: "application/pdf" }));`);
+      expect(await driver.executeScript(names)).toBe("cv-courant.pdf");
+      await driver.executeScript(`AF.attachCv(document, new File(["b"], "cv-adapte.pdf", { type: "application/pdf" }));`);
+      expect(await driver.executeScript(names)).toBe("cv-adapte.pdf"); // replaced
+    } finally { await page.close(); }
+  }, 60_000);
+});
+
 describe("the extension loaded in Firefox", () => {
   it("test_R14_R15_R32_options_page_register_profile_and_answers", async () => {
     // @ts-expect-error installAddon exists on the Firefox driver

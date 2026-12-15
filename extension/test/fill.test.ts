@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { attachCv, findCvField, runFill, type FillData } from "../src/fill.js";
+import { MAX_OFFER_TEXT, attachCv, findCvField, readOffer, runFill, type FillData } from "../src/fill.js";
 
 const data: FillData = {
   profile: { firstName: "Pierre", lastName: "Dupont", email: "p@d.fr", phone: "0600000000", city: "Lyon", linkedinUrl: "https://linkedin.com/in/p" },
@@ -139,6 +139,53 @@ describe("R24 attach the CV to the file field", () => {
   it("test_R24_no_file_field_on_the_page", () => {
     page(`<input name="prenom">`);
     expect(findCvField(document)).toBeNull();
+  });
+});
+
+describe("R35 read the job offer", () => {
+  it("test_R35_title_is_the_first_h1_else_the_page_title", () => {
+    document.title = "Page title - Careers";
+    page(`<h1>  Développeur   React\n H/F </h1><h1>Autre</h1><p>Texte</p>`);
+    expect(readOffer(document).title).toBe("Développeur React H/F");
+    page(`<p>Pas de titre</p>`);
+    expect(readOffer(document).title).toBe("Page title - Careers");
+  });
+  it("test_R35_text_is_the_visible_text_without_scripts_styles_menus_and_footers", () => {
+    page(`<nav>Menu Accueil</nav><script>var secret = 1</script><style>.x{}</style><main><h1>Dev</h1><p>Vous maîtrisez   Python\net Docker.</p></main><footer>Mentions légales</footer>`);
+    const { text } = readOffer(document);
+    expect(text).toBe("Dev Vous maîtrisez Python et Docker.");
+    expect(document.body.innerHTML).toContain("Menu Accueil"); // the page itself is not modified
+  });
+  it("test_R35_text_is_cut_at_20000_characters", () => {
+    page(`<p>${"mot ".repeat(10_000)}</p>`);
+    expect(readOffer(document).text).toHaveLength(MAX_OFFER_TEXT);
+    expect(MAX_OFFER_TEXT).toBe(20_000);
+  });
+});
+
+describe("R39 tailored CV replaces ours, never the user's file", () => {
+  class FakeTransfer { list: File[] = []; items = { add: (f: File) => { this.list.push(f); } }; get files() { return this.list; } }
+  beforeEach(() => { (window as unknown as { DataTransfer: unknown }).DataTransfer = FakeTransfer; });
+  const field = () => document.querySelector<HTMLInputElement>("#c")!;
+  const prepare = () => Object.defineProperty(field(), "files", { configurable: true, writable: true, value: [] });
+  const files = () => field().files as unknown as File[];
+
+  it("test_R39_the_tailored_cv_replaces_the_current_cv_we_attached_before", () => {
+    page(`<label for="c">CV</label><input type="file" id="c">`);
+    prepare();
+    const current = new File(["a"], "cv-courant.pdf");
+    const tailored = new File(["b"], "cv-adapte.pdf");
+    expect(attachCv(document, current).attached).toBe(true);
+    expect(files().map((f) => f.name)).toEqual(["cv-courant.pdf"]);
+    expect(attachCv(document, tailored).attached).toBe(true);
+    expect(files().map((f) => f.name)).toEqual(["cv-adapte.pdf"]);
+  });
+  it("test_R39_a_file_chosen_by_the_user_is_never_replaced", () => {
+    page(`<label for="c">CV</label><input type="file" id="c">`);
+    prepare();
+    Object.defineProperty(field(), "files", { configurable: true, writable: true, value: [new File(["x"], "mon-choix.pdf")] });
+    expect(attachCv(document, new File(["b"], "cv-adapte.pdf")).attached).toBe(false);
+    expect(files().map((f) => f.name)).toEqual(["mon-choix.pdf"]);
   });
 });
 

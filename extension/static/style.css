@@ -94,3 +94,8 @@ details.list[open] > summary { border-bottom: 1px solid var(--line); margin-bott
 .actions { display: flex; gap: 8px; } .actions button { margin: 0; }
 .actions button.primary { flex: 1; padding: 10px 14px; font-size: 15px; }
 .popup main > .msg:first-of-type { margin-top: 10px; }
+.actions.second { margin-top: 8px; } .actions.second button { flex: 1; }
+.tailor-list { max-height: 250px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 2px 10px 8px; background: var(--bg); margin-top: 6px; }
+.tailor-list h4 { margin: 10px 0 0; }
+.found { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 4px; }
+li button { margin: 0; padding: 2px 8px; }

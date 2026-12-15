@@ -22,6 +22,10 @@ Prérequis : un utilisateur, une entreprise, une offre et une candidature existe
 | Résumé de profil ≤ 1 500 caractères | `UPDATE users SET summary = repeat('x',1501) WHERE id=<u>;` | `23514` | `users_summary_len_ck` |
 | Expérience/formation : intitulé non vide | même requête avec `kind='experience'` et `title='  '` | `23514` | `cv_entries_title_not_blank_ck` |
 | Expérience/formation : position ≥ 0 | même requête avec `position=-1` | `23514` | `cv_entries_position_ck` |
+| CV envoyé : PDF seulement | `INSERT INTO application_cvs(application_id,filename,mime_type,data) VALUES (<a>,'a.png','image/png','\x00');` | `23514` | `application_cvs_mime_type_ck` |
+| CV envoyé : ≤ 5 Mo | même requête avec `application/pdf` et `decode(repeat('00',5242881),'hex')` | `23514` | `application_cvs_size_ck` |
+| Un CV envoyé par candidature | deux fois `INSERT INTO application_cvs(application_id,filename,mime_type,data) VALUES (<a>,'a.pdf','application/pdf','\x00');` | `23505` | `application_cvs_application_uq` |
+| CV envoyé : suppression en cascade | `DELETE FROM applications WHERE id=<a>;` → sa ligne `application_cvs` disparaît | succès | `application_cvs_application_fk` |
 | Clé étrangère | `INSERT INTO companies(user_id,name) VALUES (gen_random_uuid(),'Ghost');` | `23503 violates foreign key constraint` | `companies_user_fk` |
 | `ON DELETE RESTRICT` | `DELETE FROM companies WHERE id=<entreprise avec offre>;` | `23503 … is still referenced from table "job_offers"` | `job_offers_company_fk` |
 | Réponse vide (sert R29) | `INSERT INTO application_answers(application_id,field_key,value) VALUES (<a>,'k','  ');` | `23514` | `application_answers_value_not_blank_ck` |
@@ -71,6 +75,18 @@ Dans la base : `SELECT filename, octet_length(data) FROM cvs;` (une seule ligne 
 Limite connue : l'extraction par règles (R18) lit bien les CV simples en texte avec des titres de section classiques ; sur des colonnes mélangées ou un scan, les propositions sont partielles ou vides (R18b), d'où la validation obligatoire. Le modèle PDF de R19 (deux colonnes : colonne principale profil/expériences/projets/formation, colonne latérale compétences/langues/centres d'intérêt, sections vides non dessinées ; en-tête avec contacts à droite, dates alignées à droite, puces ; tailles réduites jusqu à 76 % pour tenir sur une page quand c est possible) n utilise que les polices standard (Latin-1) : un emoji ou un caractère hors Latin-1 n'apparaît pas.
 Côté extension : `test_R24_…` (`npm test`, jsdom) et `test_R24_cv_is_attached_with_datatransfer_…` (`npm run e2e`, vrai Firefox : `DataTransfer` réel, événement `change` reçu par la page). `test_R17_R18_R16_R19_…` (e2e) déroule la page d'options : import d'un PDF, propositions affichées sans rien enregistrer, le prénom existant n'est pas remplacé par défaut, validation, listes remplies, génération et CV courant.
 
+## R35–R40 — CV adapté à l'offre
+`cd api && npm test` : `api/test/tailor.test.ts` (`test_R36_…` à `test_R40_…`, appels HTTP sur la base, PDF relus avec `pdftotext`). `cd extension && npm test` : `test_R35_…` (lecture de l'offre) et `test_R39_…` (le CV adapté remplace le nôtre, jamais le fichier de l'utilisateur) ; `npm run e2e` : `test_R35_R39_…` dans un vrai Firefox.
+À la main, avec un jeton :
+```bash
+curl -s -X POST localhost:3000/cv/tailor -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"title":"Développeur React H/F - Paris","text":"Vous maîtrisez React, TypeScript et Docker."}'   # R36-R37 : titre nettoyé, score, projets retenus, rien n'est écrit
+curl -s -X POST localhost:3000/cv/tailored -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"entryIds":["<id>"],"jobTitle":"Développeur React"}' -o adapte.pdf                              # R38
+```
+Démo de la transaction R40 (pour l'oral) : `test_R40_if_storing_the_cv_fails_nothing_is_kept_…` remplace le générateur de PDF par un fichier de 5 Mo + 1 octet. L'API écrit l'entreprise, l'offre, la candidature, les réponses, l'événement, puis le CV : le `CHECK application_cvs_size_ck` refuse la dernière écriture et `db.transaction` annule tout (réponse `400 constraint_violation`, aucune ligne conservée). Voir `docs/explications/cv-adapte-a-l-offre.md`.
+Limites connues : le score compte des mots (un mot rare comme « Docker » est discriminant, « Python » dans toutes les offres l'est moins) ; d'où la validation obligatoire. Sur une page dont l'offre se charge après coup (application monopage) ou dans une iframe, seul le titre est lu : le résultat est alors pauvre.
+
 ## Extension — contrôles manuels (Pierre-Antoine)
 Pile lancée, `cd extension && npm run run` (ouvre Firefox avec l'extension). Compte créé dans les options.
 1. R34 : icône renard + formulaire coché visible dans la barre et la page des modules.
@@ -80,7 +96,8 @@ Pile lancée, `cd extension && npm run run` (ouvre Firefox avec l'extension). Co
 5. R26 : le formulaire n'est jamais envoyé.
 6. R24 : sur un formulaire avec un champ « CV », « Remplir » joint le CV courant (message vert « CV … joint ») ; sans CV enregistré, message orange. Le fichier n'est pas envoyé : le formulaire n'est jamais soumis.
 7. R17–R19 (page d'options) : importer un PDF, corriger/décocher les propositions, enregistrer ; réordonner (↑ ↓), modifier, supprimer une expérience ; « Générer un CV (PDF) » ouvre le sélecteur d'enregistrement ; vérifier la mise en page de la section CV.
-8. R28/R30/R31 : « J'ai postulé » enregistre ; un second clic → « Déjà enregistrée » ; changer un statut dans la liste.
+8. R35–R40 : sur une page d'offre, « Adapter mon CV à l'offre » → la liste montre ce qui est retenu (3 projets au plus, les plus pertinents d'abord), les mots trouvés et le titre proposé ; décocher une entrée, « Joindre à la page » → message vert ; « J'ai postulé » → « Candidature et CV adapté enregistrés » ; dans la liste des candidatures, le bouton « CV » télécharge le CV envoyé ; un fichier choisi à la main dans le champ n'est jamais remplacé.
+9. R28/R30/R31 : « J'ai postulé » enregistre ; un second clic → « Déjà enregistrée » ; changer un statut dans la liste.
 Automatisé : `cd extension && npm test` (jsdom), `npm run lint` (`web-ext lint`, R32) et `npm run e2e` (vrai Firefox headless piloté par geckodriver, pile Docker lancée) :
 - `test_R23_…` : sur une page React, l'état React suit les valeurs remplies et survit à un re-rendu ; bordures vertes/orange (R22) ; aucun `submit` (R26).
 - `test_R14_R15_R32_…` : l'extension chargée dans Firefox ; page d'options : création de compte, profil enregistré, réponse type ajoutée, session retrouvée après rechargement (jeton dans `browser.storage.local`).

@@ -1,6 +1,6 @@
 // Options page: CV import (R17-R18), the lists behind the CV (R16), CV generation (R19).
 import {
-  ApiError, PROFILE_FIELDS, api, apiFetch, h, uploadCv,
+  ApiError, PROFILE_FIELDS, api, downloadFrom, h, uploadCv,
   type CvMeta, type Entry, type EntryKind, type EntrySuggestion, type ProfileKey, type Suggestions,
 } from "./api.js";
 
@@ -35,18 +35,6 @@ export const KINDS: KindConfig[] = [
 ];
 
 const say = (box: HTMLElement, text: string, cls = "") => { box.className = `msg ${cls}`; box.textContent = text; };
-
-/** Saves a blob through the downloads API (a file chooser opens: the user picks where). */
-async function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  try { await browser.downloads.download({ url, filename, saveAs: true }); } finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
-}
-const filenameOf = (res: Response, fallback: string) =>
-  decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallback);
-const downloadFrom = async (path: string) => {
-  const res = await apiFetch(path);
-  await saveBlob(await res.blob(), filenameOf(res, "cv.pdf"));
-};
 
 const describeError = (e: unknown) =>
   e instanceof ApiError

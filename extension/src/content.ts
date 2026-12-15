@@ -1,8 +1,9 @@
-import { GREEN, attachCv, findCvField, runFill, setValue, type FillData } from "./fill.js";
+import { GREEN, attachCv, findCvField, readOffer, runFill, setValue, type FillData } from "./fill.js";
 
 type Msg =
   | { type: "fill"; data: FillData }
   | { type: "fillOne"; selector: string; value: string; key: string }
+  | { type: "offer" }
   | { type: "cvField" }
   | { type: "attachCv"; name: string; bytes: ArrayBuffer }
   | { type: "pageInfo" }
@@ -28,6 +29,7 @@ if (!window.__applyfoxLoaded) {
       if (ok && el) { el.style.outline = `2px solid ${GREEN}`; filledNodes.set(msg.selector, el); keys.set(msg.selector, msg.key); }
       return Promise.resolve({ ok });
     }
+    if (msg.type === "offer") return Promise.resolve(readOffer(document)); // R35: read only, nothing is changed in the page
     if (msg.type === "cvField") {
       const field = findCvField(document); // R24: only looks, nothing is attached yet
       return Promise.resolve({ found: !!field, label: field?.label });

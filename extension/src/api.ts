@@ -47,6 +47,30 @@ export interface Suggestions {
 }
 export interface Entry extends EntrySuggestion { id: string; kind: EntryKind; position: number }
 
+// ---- tailored CV (R36-R40) ----
+export interface TailorItem { id: string; kind: EntryKind; title: string; score: number; matched: string[]; kept: boolean }
+export interface TailorProposal { jobTitle: string; profileJobTitle: string | null; items: TailorItem[] }
+export interface TailorSelection { entryIds: string[]; jobTitle: string | null }
+
+const nameOf = (res: Response, fallback: string) =>
+  decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallback);
+
+/** R38: the PDF of the selection the user validated. */
+export async function fetchTailoredCv(selection: TailorSelection): Promise<{ name: string; bytes: ArrayBuffer }> {
+  const res = await apiFetch("/cv/tailored", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(selection) });
+  return { name: nameOf(res, "cv-adapte.pdf"), bytes: await res.arrayBuffer() };
+}
+
+/** Saves a blob through the downloads API (a file chooser opens: the user picks where). */
+export async function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  try { await browser.downloads.download({ url, filename, saveAs: true }); } finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+}
+export const downloadFrom = async (path: string, init?: RequestInit) => {
+  const res = await apiFetch(path, init);
+  await saveBlob(await res.blob(), nameOf(res, "cv.pdf"));
+};
+
 export const uploadCv = async (file: File): Promise<{ cv: CvMeta; suggestions: Suggestions }> =>
   (await apiFetch(`/cv?filename=${encodeURIComponent(file.name)}`, { method: "PUT", headers: { "content-type": "application/pdf" }, body: file })).json();
 
