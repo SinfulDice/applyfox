@@ -61,7 +61,7 @@ const NAME_WORD = /^(?:\p{Lu}[\p{L}'’.-]*|(?:de|du|des|la|le|van|von|der|di|da
 const NAME_LINE = /^[\p{L}][\p{L}'’.-]*(?: [\p{L}][\p{L}'’.-]*){1,4}$/u;
 const titleCase = (w: string) => w.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase());
 
-function findName(lines: string[]): { firstName: string; lastName: string } | undefined {
+function findName(lines: string[], email?: string): { firstName: string; lastName: string } | undefined {
   for (const line of lines.slice(0, 8)) {
     if (!NAME_LINE.test(line) || JOB_WORDS.test(line) || sectionOf(line)) continue;
     const words = line.split(" ");
@@ -74,9 +74,28 @@ function findName(lines: string[]): { firstName: string; lastName: string } | un
     }
     // "PIERRE-ANTOINE SUT" (all capitals): first word = first name; capitals are shown as "Pierre-Antoine", "Sut".
     const fix = (w: string) => (isCaps(w) ? titleCase(w) : w);
+    // "WOERTHER ANTONIN": which one is the first name? The address "antonin.woerther@..." tells.
+    if (words.length === 2 && email) {
+      const flat = (w: string) => w.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+      const local = flat(email.split("@")[0]);
+      if (local.startsWith(flat(words[1])) && !local.startsWith(flat(words[0]))) return { firstName: fix(words[1]), lastName: fix(words[0]) };
+    }
     return { firstName: fix(words[0]), lastName: words.slice(1).map(fix).join(" ") };
   }
   return undefined;
+}
+
+/** A web address broken by the PDF at a hyphen or a dot ("…/in/antonin-" / "woerther/") is put back together. */
+function joinUrlLines(lines: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    while (/^\S+$/.test(line) && /(?:https?:\/\/|www\.|linkedin\.com|github\.com)/i.test(line) && /[-.]$/.test(line) && i + 1 < lines.length && /^\S+$/.test(lines[i + 1])) {
+      line += lines[++i];
+    }
+    out.push(line);
+  }
+  return out;
 }
 
 // ---------- sections ----------
@@ -95,21 +114,42 @@ const HEADINGS: Record<SectionKind, string[]> = {
   project: ["projets", "projects", "projets personnels", "personal projects", "projets academiques", "realisations", "projets et realisations"],
   skill: ["competences", "competences techniques", "skills", "technical skills", "competences cles", "key skills", "technologies"],
   language: ["langues", "languages", "langues parlees", "competences linguistiques"],
-  interest: ["centres d'interet", "centres d interet", "centre d'interet", "interets", "interests", "loisirs", "hobbies", "passions"],
+  interest: ["centres d'interet", "centres d'interets", "centres d interet", "centres d interets", "centre d'interet", "interets", "interests", "loisirs", "hobbies", "passions"],
   summary: ["profil", "profile", "summary", "professional summary", "a propos", "about", "about me", "a propos de moi", "presentation", "objectif", "objective"],
   other: [
     "resume", "certifications", "contact", "contacts", "coordonnees", "references", "informations", "informations personnelles",
     "benevolat", "vie associative", "atouts", "outils", "logiciels", "qualites", "savoir etre", "soft skills", "permis",
   ],
 };
+const HEADING_SUFFIX = /^(professionnelles?|techniques?|personnelles?|cl[eé]s|principales?)$/i;
 const SKILL_CATEGORIES = new Set(["outils", "logiciels", "atouts", "qualites"]);
 const SECTION_KINDS = Object.keys(HEADINGS) as SectionKind[];
 
+// Headings written in capitals may carry extra words: "PROJETS TECHNIQUES", "CENTRES D'INTERETS", "ACTIONS DE BENEVOLAT".
+const HEADING_PREFIXES: Record<SectionKind, string[]> = {
+  experience: ["experience", "experiences", "parcours professionnel", "stages", "emplois"],
+  education: ["formation", "formations", "etudes", "diplomes", "parcours scolaire", "parcours academique", "cursus"],
+  project: ["projets", "projet", "realisations"],
+  skill: ["competences", "skills", "technologies"],
+  language: ["langues", "languages"],
+  interest: ["centres d'interet", "centres d interet", "centre d'interet", "interets", "loisirs", "hobbies", "passions"],
+  summary: ["profil", "objectif", "objectifs", "a propos", "presentation"],
+  other: ["vie associative", "engagements", "certifications", "references", "contact", "coordonnees", "savoir etre", "soft skills", "qualites", "permis", "informations"],
+};
+const isCapitals = (line: string, maxWords = 6) => line === line.toUpperCase() && line !== line.toLowerCase() && !/\d/.test(line) && line.split(/\s+/).length <= maxWords;
+/** A title written in capitals (longer than a heading may be): "BTS SNIR – SYSTEME INFORMATIQUE NUMERIQUE ET RESEAUX". */
+const isCapsTitle = (line: string) => isCapitals(line, 12) && line.length >= 4 && !/[,;:/]/.test(line) && !isBullet(line);
+
 function sectionOf(line: string): SectionKind | null {
-  if (line.length > 40) return null;
+  if (line.length > 45) return null;
   const n = norm(line);
   if (!n) return null;
-  for (const kind of SECTION_KINDS) if (HEADINGS[kind].includes(n)) return kind;
+  if (line.length <= 40) for (const kind of SECTION_KINDS) if (HEADINGS[kind].includes(n)) return kind;
+  if (isCapitals(line)) {
+    for (const kind of SECTION_KINDS) {
+      if (HEADING_PREFIXES[kind].some((p) => n === p || n.startsWith(`${p} `) || n.startsWith(`${p}'`))) return kind;
+    }
+  }
   return null;
 }
 
@@ -194,7 +234,7 @@ function parseMeta(line: string): DateLine | null {
   return { start, end, rest: kept.join(" | "), note: notes.length ? notes.join(" ") : null };
 }
 
-interface Draft { header: string[]; start: string | null; end: string | null; desc: string[]; notes: string[]; dateFirst: boolean }
+interface Draft { capsTitle: boolean; header: string[]; start: string | null; end: string | null; desc: string[]; notes: string[]; dateFirst: boolean }
 
 function split(header: string[]): { title: string; organization: string | null } {
   if (header.length >= 2) return { title: header[0], organization: header.slice(1).join(" — ") || null };
@@ -206,7 +246,23 @@ function split(header: string[]): { title: string; organization: string | null }
   return { title: line, organization: null };
 }
 
-function parseEntries(lines: string[], kind: "experience" | "education" | "project"): EntrySuggestion[] {
+const TRAILING_CONNECTOR = /\s(?:et|de|du|des|d'|l'|en|la|le|les|and|or|of|the|à|au|aux|pour|par|sur)$/i;
+/** "SYSTEME INFORMATIQUE NUMERIQUE ET" / "RESEAUX": a line ending with a connector continues on the next one. */
+function joinWrapped(lines: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].trim();
+    while (line && TRAILING_CONNECTOR.test(line) && i + 1 < lines.length && lines[i + 1].trim() && !isBullet(lines[i + 1].trim()) && !parseMeta(lines[i + 1].trim())) {
+      line = `${line} ${lines[i + 1].trim()}`;
+      i++;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+function parseEntries(rawLines: string[], kind: "experience" | "education" | "project"): EntrySuggestion[] {
+  const lines = joinWrapped(rawLines);
   const drafts: Draft[] = [];
   let cur = null as Draft | null;
   let closed = true; // true after a blank line: the next text line starts a new entry
@@ -215,7 +271,7 @@ function parseEntries(lines: string[], kind: "experience" | "education" | "proje
   let layout: "before" | "after" | null = null;
   let beforeHeaderSize = 1;
   const start = (): Draft => {
-    cur = { header: [], start: null, end: null, desc: [], notes: [], dateFirst: false };
+    cur = { capsTitle: false, header: [], start: null, end: null, desc: [], notes: [], dateFirst: false };
     drafts.push(cur);
     return cur;
   };
@@ -256,16 +312,25 @@ function parseEntries(lines: string[], kind: "experience" | "education" | "proje
       closed = false;
       continue;
     }
+    // A title written in capitals ("MALBENIA", "DEVELOPEUR JEUX VIDEO") opens a new entry once the previous one has content.
+    const capsTitle =
+      isCapsTitle(line) &&
+      !!cur && (cur.desc.length > 0 || cur.header.length >= 2 || (cur.header.length === 1 && cur.start !== null));
     // Education without dates is usually one self-contained line each ("Master X, Université Y").
     const selfContained =
-      kind === "education" && cur && cur.start === null && cur.desc.length === 0 && cur.header.length === 1 &&
-      !isBullet(line) && split(cur.header).organization !== null;
-    if (!cur || closed || selfContained) { start(); closed = false; }
+      kind === "education" && cur && cur.start === null && cur.desc.length === 0 && !isBullet(line) &&
+      ((cur.header.length === 1 && split(cur.header).organization !== null) || cur.header.length === 2);
+    const startsNew = !cur || closed || (selfContained && !cur.capsTitle) || capsTitle;
+    if (startsNew) { start(); closed = false; cur!.capsTitle = isCapsTitle(line); }
     const entry = cur!;
+    // Under a capitals title the next line is the structure only for an education ("Lycée X / Ville"); elsewhere it is the description.
+    const secondLineOk = entry.capsTitle
+      ? kind === "education" || /\(.*\b(?:19|20)\d{2}\b.*\)\s*$/.test(line) // "AuBoulot, Mission d'intérim (Octobre 2025)"
+      : split(entry.header).organization === null;
     const headerOpen =
       entry.desc.length === 0 && !isBullet(line) && line.length <= 120 &&
       (entry.start === null || entry.dateFirst) &&
-      (entry.header.length === 0 || (entry.header.length === 1 && split(entry.header).organization === null));
+      (entry.header.length === 0 || (entry.header.length === 1 && secondLineOk));
     if (headerOpen) entry.header.push(line);
     else entry.desc.push(isBullet(line) ? line.replace(BULLET, "- ") : line);
   }
@@ -348,20 +413,24 @@ export function extractFromText(rawText: string): Suggestion {
   const nonEmpty = lines.filter(Boolean);
 
   const profile: Suggestion["profile"] = {};
-  const name = findName(nonEmpty);
-  if (name) Object.assign(profile, name);
+  const urlText = joinUrlLines(lines).join("\n");
   const email = EMAIL.exec(text)?.[0];
-  if (email) profile.email = email;
+  const name = findName(nonEmpty, email);
+  if (name) Object.assign(profile, name);
+  if (email) profile.email = email.toLowerCase();
   const phone = findPhone(text);
   if (phone) profile.phone = phone;
-  const linkedin = LINKEDIN.exec(text)?.[0];
+  const linkedin = LINKEDIN.exec(urlText)?.[0];
   if (linkedin) profile.linkedinUrl = withScheme(linkedin);
-  const github = GITHUB.exec(text)?.[0];
-  if (github) profile.websiteUrl = withScheme(github);
+  const github = GITHUB.exec(urlText)?.[0];
+  // "GitHub / site": GitHub first, else the first other web address (portfolio).
+  const site = github ?? /https?:\/\/(?!(?:www\.)?linkedin\.com)[^\s]+/i.exec(urlText)?.[0];
+  if (site) profile.websiteUrl = withScheme(site);
 
   const sections = Object.fromEntries(SECTION_KINDS.map((k) => [k, [] as string[]])) as Record<SectionKind, string[]>;
   let current: SectionKind | null = null;
   for (const line of lines) {
+    if (HEADING_SUFFIX.test(line) && isCapitals(line)) continue; // second half of a heading wrapped by Word ("COMPETENCES" ... "PROFESSIONNELLES")
     const kind = sectionOf(line);
     // "Outils" is a category of the skills list, not a new section, when it appears inside "Compétences".
     const category = current === "skill" && kind === "other" && SKILL_CATEGORIES.has(norm(line));

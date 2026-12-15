@@ -227,6 +227,38 @@ describe("R18 / R18b extraction", () => {
       "- Rapport sur les menaces IoT et contre-mesures (segmentation réseau)", "- Une puce courte",
     ].join("\n"));
   });
+  it("test_R18_word_style_cv_capitals_titles_wrapped_headings_urls_and_name_order", () => {
+    // Shape of a CV exported from Word (invented content): names in capitals, URLs and headings broken over two lines.
+    const s = extractFromText([
+      "DURAND CAMILLE", "CAMILLE.DURAND@EXEMPLE.FR", "0611223344", "https://www.linkedin.com/in/camille-", "durand/", "https://camilledurand.monsite.", "fr/",
+      "COMPETENCES", "• Python", "• SQL", "PROFESSIONNELLES", "• TRAVAIL D’EQUIPE", "• CREATIF",
+      "LANGUES", "Anglais B2", "CENTRES D’INTERETS", "Sport", "Jeux de Rôles",
+      "OBJECTIFS", "Etudiante en Bachelor 3, je cherche une alternance", "pour l’année.",
+      "PROJETS TECHNIQUES (ECOLE)", "ALPHA", "Création d’un jeu en 3d en 6 mois", "Equipe de dev : 5 Programmeurs", "BETA", "Création d’une application mobile en 2 mois",
+      "EXPERIENCE", "ACTIONS DE BENEVOLAT", "Association X, Ville (2023)", "Accompagnement d'enfants.", "MISE EN PLACE DE POSTE INFORMATIQUE", "Société Y, Mission d'intérim (Octobre 2025)", "Mise en place de postes.",
+      "FORMATION", "DEVELOPPEUR FULLSTACK", "Ecole A / Bordeaux", "BTS SYSTEME INFORMATIQUE NUMERIQUE ET", "RESEAUX", "Lycée B / Limoges", "BACCALAUREAT SCIENTIFIQUE", "Lycée C / Périgueux",
+    ].join("\n"));
+    expect(s.profile).toMatchObject({
+      firstName: "Camille", lastName: "Durand", email: "camille.durand@exemple.fr", phone: "0611223344",
+      linkedinUrl: "https://www.linkedin.com/in/camille-durand", websiteUrl: "https://camilledurand.monsite.fr/",
+    });
+    expect(s.profile.summary).toBe("Etudiante en Bachelor 3, je cherche une alternance pour l’année.");
+    expect(s.skills.map((e) => [e.title, e.description])).toEqual([["Compétences", "Python, SQL, TRAVAIL D’EQUIPE, CREATIF"]]);
+    expect(s.languages.map((e) => [e.title, e.description])).toEqual([["Anglais", "B2"]]);
+    expect(s.interests.map((e) => e.title)).toEqual(["Sport", "Jeux de Rôles"]);
+    expect(s.projects.map((e) => e.title)).toEqual(["ALPHA", "BETA"]);
+    expect(s.projects[0].description).toBe("Création d’un jeu en 3d en 6 mois\nEquipe de dev : 5 Programmeurs");
+    expect(s.experiences.map((e) => [e.title, e.organization, e.startDate])).toEqual([
+      ["ACTIONS DE BENEVOLAT", "Association X, Ville", "2023"], ["MISE EN PLACE DE POSTE INFORMATIQUE", "Société Y, Mission d'intérim", "Octobre 2025"]]);
+    expect(s.educations.map((e) => [e.title, e.organization])).toEqual([
+      ["DEVELOPPEUR FULLSTACK", "Ecole A / Bordeaux"], ["BTS SYSTEME INFORMATIQUE NUMERIQUE ET RESEAUX", "Lycée B / Limoges"], ["BACCALAUREAT SCIENTIFIQUE", "Lycée C / Périgueux"]]);
+  });
+  it("test_R18_capitals_headings_with_extra_words_are_headings_but_a_capitals_job_title_is_not", () => {
+    const s = extractFromText("EXPERIENCES PROFESSIONNELLES\nDEVELOPPEUR WEB\nAcme | 2022 - 2024\nPROJETS ACADEMIQUES\nUn projet\nProjet d'école | 2023\nCENTRES D'INTERETS\nLecture");
+    expect(s.experiences.map((e) => e.title)).toEqual(["DEVELOPPEUR WEB"]);
+    expect(s.projects.map((e) => e.title)).toEqual(["Un projet"]);
+    expect(s.interests.map((e) => e.title)).toEqual(["Lecture"]);
+  });
   it("test_R18_skills_given_as_a_bullet_list_or_inline_pairs", () => {
     expect(extractFromText("Compétences\n• Python\n• Go\n• SQL").skills).toEqual([{ title: "Compétences", organization: null, startDate: null, endDate: null, description: "Python, Go, SQL" }]);
     expect(extractFromText("Skills\nLanguages : Python, Go\nTools : Git").skills.map((e) => [e.title, e.description])).toEqual([["Languages", "Python, Go"], ["Tools", "Git"]]);
