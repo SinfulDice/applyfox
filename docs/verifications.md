@@ -61,4 +61,7 @@ Pile lancée, `cd extension && npm run run` (ouvre Firefox avec l'extension). Co
 4. R25 : choisir une donnée pour un champ orange ; relancer « Remplir » : il est rempli.
 5. R26 : le formulaire n'est jamais envoyé.
 6. R28/R30/R31 : « J'ai postulé » enregistre ; un second clic → « Déjà enregistrée » ; changer un statut dans la liste.
-Automatisé : `cd extension && npm test` (jsdom) et `npm run lint` (`web-ext lint`, R32).
+Automatisé : `cd extension && npm test` (jsdom), `npm run lint` (`web-ext lint`, R32) et `npm run e2e` (vrai Firefox headless piloté par geckodriver, pile Docker lancée) :
+- `test_R23_…` : sur une page React, l'état React suit les valeurs remplies et survit à un re-rendu ; bordures vertes/orange (R22) ; aucun `submit` (R26).
+- `test_R14_R15_R32_…` : l'extension chargée dans Firefox ; page d'options : création de compte, profil enregistré, réponse type ajoutée, session retrouvée après rechargement (jeton dans `browser.storage.local`).
+Non automatisé : la popup (clic sur « Remplir », demande d'accès au site, « J'ai postulé ») : Firefox ne cache l'URL de l'onglet qu'avec `activeTab`, accordé par un vrai clic sur l'icône ; à contrôler à la main (liste ci-dessus).

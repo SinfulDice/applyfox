@@ -6,7 +6,7 @@ Base de données prête (schéma, migrations, Compose, rôle `api_user`) ; pas e
 
 - 2026-12-15 : choix validés : API Node.js + TypeScript (Fastify, Drizzle, Zod), extension TypeScript + esbuild, PostgreSQL et API dans Docker Compose.
 - Fait : base, Compose (`db`, `migrate`, `api`), rôle `api_user`, API (R6–R9, R12–R15, R25, R28–R31), extension (R20–R23, R25–R27, R31–R34) avec popup et options. Tests : `api/` 40, `extension/` 13, `scripts/check-deploy.sh` 3 ; `web-ext lint` sans erreur. Preuves : [verifications.md](verifications.md).
-- Pas testé dans un vrai Firefox par Claude (pas de pilotage graphique) : voir « VALIDATIONS ».
+- Testé dans un vrai Firefox headless (`npm run e2e`, 2 tests) : remplissage React et page d'options. La popup n'est pas automatisable (activeTab) : voir « VALIDATIONS ».
 - Tables au pluriel (`field_mappings`). La suppression d'un utilisateur cascade vers entreprises et offres malgré `RESTRICT` : gardé par un test.
 - Réponse vide : refusée par le `CHECK` en base (pas par Zod) pour que R29 montre un vrai rollback.
 

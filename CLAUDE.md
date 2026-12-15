@@ -24,8 +24,9 @@ Le sujet est dans `consignes/sujet.md`. Il prime sur les règles du hub. En cas 
 - Lancer : `cp .env.example .env` puis `docker compose up -d --build`
 - Tests : `cd api && npm test` (base lancée) ; `./scripts/check-deploy.sh`
 - Build : `cd api && npx tsc -p .` ; `cd extension && npm run build` (sortie `extension/dist/`)
-- Extension : `cd extension && npm test && npm run lint`
+- Extension : `cd extension && npm test && npm run lint` ; `npm run e2e` (Firefox headless, pile lancée)
 
 ## Pièges connus
+- e2e : geckodriver télécharge son binaire dans `/tmp` au premier lancement ; les pages `moz-extension://` s'ouvrent via le contexte chrome (`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS`).
 - Le script `docker/db-init/` ne tourne qu'à la création du volume : changer `API_DB_PASSWORD` demande `docker compose down -v`.
 - Ne pas lire `.env` ; les tests le chargent eux-mêmes. 

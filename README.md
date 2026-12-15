@@ -28,6 +28,7 @@ cd extension && npm ci
 npm run lint     # build + web-ext lint
 npm run run      # ouvre Firefox avec l'extension (pile Docker lancée)
 npm test         # logique de remplissage (jsdom)
+npm run e2e      # vrai Firefox headless (geckodriver), pile Docker lancée
 ```
 Ou, dans Firefox : `about:debugging` → Ce Firefox → Charger un module complémentaire temporaire → `extension/dist/manifest.json` (après `npm run build`). Créer un compte dans la page d'options, puis ouvrir une page de candidature et cliquer sur « Remplir ». L'extension ne soumet jamais le formulaire.
 
