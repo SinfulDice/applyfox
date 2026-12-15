@@ -113,7 +113,7 @@ describe("the extension loaded in Firefox", () => {
     await driver.wait(until.elementLocated(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]")), 10_000);
     await driver.findElement(By.xpath("//li[contains(., 'Master Informatique')]"));
     expect(await driver.findElement(By.xpath("//label[text()='Prénom']/following-sibling::input[1]")).getAttribute("value")).toBe("Pierre");
-    expect(await driver.findElement(By.xpath("//label[text()='Nom']/following-sibling::input[1]")).getAttribute("value")).toBe("DUPONT");
+    expect(await driver.findElement(By.xpath("//label[text()='Nom']/following-sibling::input[1]")).getAttribute("value")).toBe("Dupont");
     await driver.findElement(By.xpath("//span[contains(., 'CV courant : cv-test.pdf')]"));
 
     await driver.findElement(By.xpath("//button[text()='Générer et définir comme CV courant']")).click();
