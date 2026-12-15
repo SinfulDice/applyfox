@@ -7,6 +7,7 @@ export interface Suggestion {
     lastName?: string;
     email?: string;
     phone?: string;
+    city?: string;
     linkedinUrl?: string;
     websiteUrl?: string;
     summary?: string;
@@ -49,6 +50,38 @@ function findPhone(text: string): string | undefined {
   for (const re of [PHONE_FR, PHONE_INTL]) {
     const m = re.exec(text);
     if (m && digits(m[0]) >= 9 && digits(m[0]) <= 15) return m[0].replace(/\s+/g, " ").trim();
+  }
+  return undefined;
+}
+
+// ---------- city ----------
+
+const CITY_LABEL = /^(ville|city|localisation|location|adresse|address|domicile)\s*[:：]\s*(.+)$/i;
+const POSTCODE_CITY = /(?<!\d)\d{5}\s+(\p{Lu}[\p{L}'’.-]*(?:[ -]\p{L}[\p{L}'’.-]*){0,3})/u;
+
+/** "Lyon 3e", "Bordeaux (33)", "Paris, France" -> "Lyon", "Bordeaux", "Paris". */
+function cleanCity(raw: string): string | undefined {
+  const city = raw.split(/[,|·•(]/)[0].replace(/\b\d+(?:e|er|ème|eme)?\b/gi, "").replace(/\s+/g, " ").trim().replace(/[-\s]+$/, "");
+  if (!city || city.length > 60 || /[@\d]/.test(city)) return undefined;
+  return city === city.toUpperCase() ? titleCase(city) : city;
+}
+
+/** R18: "Ville : Bordeaux", "Adresse : 12 rue X, 69003 Lyon" or "33000 Bordeaux" in the first lines (the contact block). */
+function findCity(lines: string[]): string | undefined {
+  const head = lines.slice(0, 20);
+  for (const line of head) {
+    const m = CITY_LABEL.exec(line);
+    if (!m) continue;
+    const value = m[2].trim();
+    const postcode = POSTCODE_CITY.exec(value);
+    const isAddress = /adresse|address|domicile/i.test(m[1]);
+    const city = cleanCity(postcode ? postcode[1] : isAddress ? (value.split(",").at(-1) ?? "") : value);
+    if (city) return city;
+  }
+  for (const line of head.slice(0, 15)) {
+    const postcode = POSTCODE_CITY.exec(line);
+    const city = postcode && cleanCity(postcode[1]);
+    if (city) return city;
   }
   return undefined;
 }
@@ -420,6 +453,8 @@ export function extractFromText(rawText: string): Suggestion {
   if (email) profile.email = email.toLowerCase();
   const phone = findPhone(text);
   if (phone) profile.phone = phone;
+  const city = findCity(nonEmpty);
+  if (city) profile.city = city;
   const linkedin = LINKEDIN.exec(urlText)?.[0];
   if (linkedin) profile.linkedinUrl = withScheme(linkedin);
   const github = GITHUB.exec(urlText)?.[0];

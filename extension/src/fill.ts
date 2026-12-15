@@ -184,13 +184,22 @@ export function attachCv(doc: Document, file: File): { attached: boolean; label?
 export const MAX_OFFER_TEXT = 20_000;
 const BLOCKS = "p, div, li, ul, ol, h1, h2, h3, h4, h5, h6, br, tr, td, th, section, article, header, main, dt, dd, blockquote, pre, label, button, option";
 
-/** Title (first h1, else the page title) and visible text of an offer page, without scripts, menus and footers. */
-export function readOffer(doc: Document): { title: string; text: string } {
-  const title = (doc.querySelector("h1")?.textContent ?? "").replace(/\s+/g, " ").trim() || doc.title.trim();
+const oneLine = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+
+/**
+ * Title candidates and visible text of an offer page, without scripts, menus and footers. The API picks the job title among
+ * the candidates: on many sites the first h1 is the company name ("Scaleway") and the job is in an h2 or the page title.
+ */
+export function readOffer(doc: Document): { title: string; titles: string[]; text: string } {
+  const h1s = Array.from(doc.querySelectorAll("h1")).map((n) => oneLine(n.textContent));
+  const titles = [
+    ...new Set([...h1s.slice(0, 3), oneLine(doc.querySelector("h2")?.textContent), oneLine(doc.querySelector('meta[property="og:title"]')?.getAttribute("content")), oneLine(doc.title)].filter(Boolean)),
+  ];
+  const title = h1s.find(Boolean) || oneLine(doc.title);
   const body = doc.body.cloneNode(true) as HTMLElement;
   body.querySelectorAll("script, style, noscript, svg, template, nav, footer").forEach((n) => n.remove());
   // textContent glues neighbouring blocks ("Dev" + "Vous" = "DevVous"): put a space around each block.
   body.querySelectorAll(BLOCKS).forEach((n) => { n.before(" "); n.after(" "); });
   const text = (body.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_OFFER_TEXT);
-  return { title: title.slice(0, 300), text };
+  return { title, titles, text };
 }

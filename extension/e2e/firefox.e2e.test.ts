@@ -72,7 +72,7 @@ describe("job offer reading and CV replacement in a real Firefox", () => {
     try {
       await driver.get(page.url);
       await driver.executeScript(await bundle("src/fill.ts", "AF"));
-      expect(await driver.executeScript(`return AF.readOffer(document);`)).toEqual({ title: "Développeur React H/F", text: "Développeur React H/F Vous maîtrisez React et Docker. Votre CV" });
+      expect(await driver.executeScript(`return AF.readOffer(document);`)).toEqual({ title: "Développeur React H/F", titles: ["Développeur React H/F", "Carrières"], text: "Développeur React H/F Vous maîtrisez React et Docker. Votre CV" });
       const names = `const f = document.getElementById("c").files; return Array.from(f).map((x) => x.name).join(",");`;
       await driver.executeScript(`AF.attachCv(document, new File(["a"], "cv-courant.pdf", { type: "application/pdf" }));`);
       expect(await driver.executeScript(names)).toBe("cv-courant.pdf");

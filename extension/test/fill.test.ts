@@ -150,6 +150,15 @@ describe("R35 read the job offer", () => {
     page(`<p>Pas de titre</p>`);
     expect(readOffer(document).title).toBe("Page title - Careers");
   });
+  it("test_R35_title_candidates_are_h1s_first_h2_og_title_and_page_title_without_duplicates", () => {
+    document.head.innerHTML = `<meta property="og:title" content="Senior Frontend Developer at Scaleway">`;
+    document.title = "Scaleway - Senior Frontend Developer";
+    page(`<h1>Scaleway</h1><h2>Senior Frontend Developer</h2><h2>Autre</h2><h1>Scaleway</h1><h1>Deuxième</h1><h1>Troisième</h1>`);
+    const { title, titles } = readOffer(document);
+    expect(title).toBe("Scaleway"); // the first h1, kept for compatibility
+    expect(titles).toEqual(["Scaleway", "Deuxième", "Senior Frontend Developer", "Senior Frontend Developer at Scaleway", "Scaleway - Senior Frontend Developer"]); // 3 h1 at most (one is a duplicate)
+    document.head.innerHTML = "";
+  });
   it("test_R35_text_is_the_visible_text_without_scripts_styles_menus_and_footers", () => {
     page(`<nav>Menu Accueil</nav><script>var secret = 1</script><style>.x{}</style><main><h1>Dev</h1><p>Vous maîtrisez   Python\net Docker.</p></main><footer>Mentions légales</footer>`);
     const { text } = readOffer(document);

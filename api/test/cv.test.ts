@@ -259,6 +259,25 @@ describe("R18 / R18b extraction", () => {
     expect(s.projects.map((e) => e.title)).toEqual(["Un projet"]);
     expect(s.interests.map((e) => e.title)).toEqual(["Lecture"]);
   });
+  it("test_R18_city_from_a_labelled_line_a_postal_code_or_an_address", () => {
+    const city = (...lines: string[]) => extractFromText(["MARIE MARTIN", ...lines].join("\n")).profile.city;
+    expect(city("COORDONNÉES", "Tél. : 06 11 22 33 44", "Ville : Bordeaux")).toBe("Bordeaux");
+    expect(city("Localisation : Paris, France")).toBe("Paris");
+    expect(city("Ville : Lyon 3e")).toBe("Lyon");
+    expect(city("Ville : BORDEAUX (33)")).toBe("Bordeaux");
+    expect(city("Adresse : 12 rue de la Paix, 69003 Lyon")).toBe("Lyon");
+    expect(city("Adresse : 12 rue de la Paix, Nantes")).toBe("Nantes");
+    expect(city("marie@x.fr", "33000 BORDEAUX")).toBe("Bordeaux");
+    expect(city("12 avenue Foch 75116 Paris")).toBe("Paris");
+    expect(city("Ville : Saint-Jean-de-Luz")).toBe("Saint-Jean-de-Luz");
+  });
+  it("test_R18_city_is_not_invented_a_postal_code_far_down_the_cv_or_a_phone_number_is_not_a_city", () => {
+    const city = (...lines: string[]) => extractFromText(lines.join("\n")).profile.city;
+    expect(city("MARIE MARTIN", "0611223344", "marie@x.fr")).toBeUndefined();
+    expect(city("MARIE MARTIN", "Ville : 75008")).toBeUndefined();
+    const filler = Array.from({ length: 30 }, (_, i) => `Ligne ${i}`);
+    expect(city("MARIE MARTIN", ...filler, "Stage chez Acme, 75008 Paris")).toBeUndefined();
+  });
   it("test_R18_skills_given_as_a_bullet_list_or_inline_pairs", () => {
     expect(extractFromText("Compétences\n• Python\n• Go\n• SQL").skills).toEqual([{ title: "Compétences", organization: null, startDate: null, endDate: null, description: "Python, Go, SQL" }]);
     expect(extractFromText("Skills\nLanguages : Python, Go\nTools : Git").skills.map((e) => [e.title, e.description])).toEqual([["Languages", "Python, Go"], ["Tools", "Git"]]);

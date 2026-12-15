@@ -49,7 +49,7 @@ export interface Entry extends EntrySuggestion { id: string; kind: EntryKind; po
 
 // ---- tailored CV (R36-R40) ----
 export interface TailorItem { id: string; kind: EntryKind; title: string; score: number; matched: string[]; kept: boolean }
-export interface TailorProposal { jobTitle: string; profileJobTitle: string | null; items: TailorItem[] }
+export interface TailorProposal { jobTitle: string; profileJobTitle: string | null; lowMatch: boolean; items: TailorItem[] }
 export interface TailorSelection { entryIds: string[]; jobTitle: string | null }
 
 const nameOf = (res: Response, fallback: string) =>

@@ -3,6 +3,7 @@ import {
   api, downloadFrom, fetchCvFile, fetchTailoredCv, getToken, h, PROFILE_FIELDS,
 } from "./api.js";
 import type { FillData, FillReport } from "./fill.js";
+import { type TailorMemory, forgetMemory, loadMemory, minutesAgo, saveMemory, siteKey } from "./memory.js";
 
 const app = document.getElementById("app")!;
 type Profile = Record<string, string | null>;
@@ -13,6 +14,7 @@ const KIND_LABELS: Record<string, string> = {
 
 let tab: browser.tabs.Tab | undefined;
 const sendToTab = <T>(msg: object) => browser.tabs.sendMessage(tab!.id!, msg) as Promise<T>;
+const siteOfTab = () => { try { const u = new URL(tab!.url!); return /^https?:$/.test(u.protocol) ? siteKey(u.hostname) : null; } catch { return null; } };
 const originPattern = () => { try { const u = new URL(tab!.url!); return /^https?:$/.test(u.protocol) ? `${u.origin}/*` : null; } catch { return null; } };
 
 async function applicationsList() {
@@ -35,8 +37,12 @@ async function mainView() {
   const unrecognizedBox = h("div");
   const applyBox = h("div");
   const tailorBox = h("div");
-  let tailored: TailorSelection | null = null; // the tailored CV generated for this page (R40)
+  const memoryBox = h("div");
+  let tailored: TailorSelection | null = null; // the tailored CV generated or re-attached on this page (R40)
+  let offerOverride: { url: string; title: string } | null = null; // the offer the tailored CV was made for (R39/R40)
   let applyShown = false;
+  const site = siteOfTab();
+  let memory: TailorMemory | null = site ? await loadMemory(site) : null; // R39: the last tailored CV for this site (2 h)
   const status = h("div", { className: "msg" });
   const cvStatus = h("div", { className: "msg" });
   const setStatus = (text: string, cls = "") => { status.className = `msg ${cls}`; status.textContent = text; };
@@ -90,15 +96,66 @@ async function mainView() {
       if (!granted) return setStatus("Accès au site refusé : l'offre n'est pas lue.", "warn");
       try {
         await browser.scripting.executeScript({ target: { tabId: tab!.id! }, files: ["content.js"] });
-        const offer = await sendToTab<{ title: string; text: string }>({ type: "offer" }); // R35
-        showTailor(await api<TailorProposal>("/cv/tailor", "POST", offer)); // R36-R37: reads only
+        const offer = await sendToTab<{ title: string; titles: string[]; text: string }>({ type: "offer" }); // R35
+        showTailor(await api<TailorProposal>("/cv/tailor", "POST", offer), tab!.url!); // R36-R37: reads only
       } catch (e) {
         setStatus(e instanceof ApiError ? "Erreur de l'API." : "Impossible de lire la page.", "err");
       }
     },
   });
 
-  function showTailor(proposal: TailorProposal) {
+  // R39: attach a tailored CV to the page's CV field and say what happened.
+  async function attachAndReport(cv: { name: string; bytes: ArrayBuffer }, out: HTMLElement) {
+    const field = await sendToTab<{ found: boolean }>({ type: "cvField" });
+    if (!field.found) {
+      out.className = "msg warn"; out.textContent = "CV adapté prêt, mais aucun champ CV sur la page : téléchargez-le.";
+      return;
+    }
+    const res = await sendToTab<{ attached: boolean; label?: string }>({ type: "attachCv", name: cv.name, bytes: cv.bytes });
+    out.className = res.attached ? "msg ok" : "msg warn";
+    out.textContent = res.attached ? `CV adapté joint au champ « ${res.label} ». Il sera conservé avec la candidature.` : "Champ fichier non reconnu comme CV : téléchargez-le.";
+  }
+  // The application is recorded with the offer's title and URL, not the form page's (R39/R40), and the CV is remembered for the site.
+  async function useTailored(selection: TailorSelection, offerUrl: string, offerTitle: string) {
+    tailored = selection;
+    offerOverride = { url: offerUrl, title: offerTitle };
+    memory = { selection, offerTitle, offerUrl, savedAt: Date.now() };
+    if (site) await saveMemory(site, memory);
+    renderMemory();
+    applyShown = false; // the form below is rebuilt with the offer's title and URL
+    await ensureApply();
+  }
+
+  function renderMemory() {
+    if (!memory) { memoryBox.replaceChildren(); return; }
+    const saved = memory;
+    const out = h("div", { className: "msg" });
+    memoryBox.replaceChildren(
+      h("h2", { textContent: "CV adapté mémorisé" }),
+      h("p", { className: "hint", textContent: `« ${saved.offerTitle || "offre"} » (${minutesAgo(saved)}) : pour ce site, 2 heures.` }),
+      h("div", { className: "actions" },
+        h("button", {
+          className: "primary", textContent: "Joindre le CV adapté",
+          onclick: async () => {
+            const pattern = originPattern();
+            if (!pattern) return;
+            if (!(await browser.permissions.request({ origins: [pattern] }))) { out.className = "msg warn"; out.textContent = "Accès au site refusé."; return; } // R27
+            try {
+              await browser.scripting.executeScript({ target: { tabId: tab!.id! }, files: ["content.js"] });
+              await attachAndReport(await fetchTailoredCv(saved.selection), out);
+              await useTailored(saved.selection, saved.offerUrl, saved.offerTitle);
+            } catch (e) {
+              out.className = "msg err";
+              out.textContent = e instanceof ApiError && e.status === 404 ? "Une entrée a été supprimée : relancez « Adapter mon CV »." : "Impossible de joindre le CV.";
+            }
+          },
+        }),
+        h("button", { textContent: "Oublier", onclick: async () => { if (site) await forgetMemory(site); memory = null; renderMemory(); } })),
+      out,
+    );
+  }
+
+  function showTailor(proposal: TailorProposal, offerUrl: string) {
     if (!proposal.items.length) {
       tailorBox.replaceChildren(h("div", { className: "msg warn", textContent: "Votre CV est vide : ajoutez des entrées dans les options." }));
       return;
@@ -124,16 +181,8 @@ async function mainView() {
         const chosen = selection();
         try {
           const cv = await fetchTailoredCv(chosen);
-          tailored = chosen; // R40: this is the CV that "J'ai postulé" will keep
-          const field = await sendToTab<{ found: boolean }>({ type: "cvField" });
-          if (!field.found) {
-            result.className = "msg warn"; result.textContent = "CV adapté prêt, mais aucun champ CV sur la page : téléchargez-le.";
-          } else {
-            const res = await sendToTab<{ attached: boolean; label?: string }>({ type: "attachCv", name: cv.name, bytes: cv.bytes }); // R39
-            result.className = res.attached ? "msg ok" : "msg warn";
-            result.textContent = res.attached ? `CV adapté joint au champ « ${res.label} ». Il sera conservé avec la candidature.` : "Champ fichier non reconnu comme CV : téléchargez-le.";
-          }
-          await ensureApply();
+          await attachAndReport(cv, result);
+          await useTailored(chosen, offerUrl, chosen.jobTitle ?? proposal.jobTitle); // R40: this is the CV that "J'ai postulé" will keep
         } catch (e) { fail(e); }
       },
     });
@@ -143,13 +192,13 @@ async function mainView() {
         const chosen = selection();
         try {
           await downloadFrom("/cv/tailored", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(chosen) });
-          tailored = chosen;
-          await ensureApply();
+          await useTailored(chosen, offerUrl, chosen.jobTitle ?? proposal.jobTitle);
         } catch (e) { fail(e); }
       },
     });
     tailorBox.replaceChildren(
       h("h2", { textContent: "CV adapté à l'offre" }),
+      ...(proposal.lowMatch ? [h("div", { className: "msg warn", textContent: "Correspondance faible avec l'offre : le tri est peu fiable, vérifiez la sélection." })] : []),
       h("label", { textContent: "Titre du CV" }), title,
       h("p", { className: "hint", textContent: "Décochez ce que vous ne voulez pas. Rien n'est généré avant votre clic." }), list,
       h("div", { className: "actions" }, attach, download), result,
@@ -188,8 +237,9 @@ async function mainView() {
   }
   async function showApply() {
     const info = await sendToTab<{ company: string; title: string; url: string }>({ type: "pageInfo" });
+    const offerUrl = offerOverride?.url ?? info.url;
     const company = h("input", { value: info.company });
-    const title = h("input", { value: info.title.slice(0, 300) });
+    const title = h("input", { value: (offerOverride?.title || info.title).slice(0, 300) });
     const msg = h("div", { className: "msg" });
     const button = h("button", {
       textContent: "J'ai postulé",
@@ -197,7 +247,7 @@ async function mainView() {
         button.disabled = true;
         try {
           const answers = await sendToTab<{ fieldKey: string; value: string }[]>({ type: "collect" });
-          await api("/applications", "POST", { company: company.value, title: title.value, url: info.url, answers, ...(tailored ? { cv: tailored } : {}) }); // R40
+          await api("/applications", "POST", { company: company.value, title: title.value, url: offerUrl, answers, ...(tailored ? { cv: tailored } : {}) }); // R40
           msg.className = "msg ok"; msg.textContent = tailored ? "Candidature et CV adapté enregistrés." : "Candidature enregistrée.";
           apps.replaceChildren(...(await applicationsList()));
         } catch (e) {
@@ -213,10 +263,11 @@ async function mainView() {
 
   const apps = h("div");
   apps.append(...(await applicationsList()));
+  renderMemory();
   app.replaceChildren(
     h("div", { className: "actions" }, fill, h("button", { textContent: "Options", onclick: () => browser.runtime.openOptionsPage() })),
     h("div", { className: "actions second" }, tailorButton),
-    status, cvStatus, result, unrecognizedBox, tailorBox, applyBox, apps);
+    status, cvStatus, result, unrecognizedBox, memoryBox, tailorBox, applyBox, apps);
 }
 
 async function init() {

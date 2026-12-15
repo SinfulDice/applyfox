@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { pdfToText } from "../src/cv/pdftotext.js";
-import { cleanTitle, tailor, wordsOf, type TailorEntry } from "../src/cv/tailor.js";
+import { cleanTitle, pickTitle, tailor, wordsOf, type TailorEntry } from "../src/cv/tailor.js";
 import { createDb } from "../src/db/client.js";
 import { apiUrl } from "./db/helpers.js";
 
@@ -97,6 +97,59 @@ describe("R37 selection, order and title (pure)", () => {
     expect(cleanTitle("Data analyst – Lyon")).toBe("Data analyst");
     expect(cleanTitle("")).toBe("");
     expect(cleanTitle("x".repeat(200))).toHaveLength(80);
+  });
+});
+
+describe("R36 compounds and generic words (pure)", () => {
+  it("test_R36_front_end_back_end_and_full_stack_are_single_words_and_end_alone_never_matches", () => {
+    for (const text of ["Front-end", "front end", "Frontend", "FRONT-END developer"]) expect(wordsOf(text).has("frontend"), text).toBe(true);
+    expect(wordsOf("Back-end").has("backend")).toBe(true);
+    expect(wordsOf("Full-stack / full stack / Fullstack").has("fullstack")).toBe(true);
+    expect(wordsOf("Front-end").has("end")).toBe(false);
+    const p = tailor([{ id: "S", kind: "skill", title: "Front-end", organization: null, description: "React" }], { title: "", text: "Nous cherchons un développeur frontend React" });
+    expect(p.items[0].matched).toEqual(["frontend", "react"]);
+  });
+  it("test_R36_generic_and_accidental_words_do_not_count", () => {
+    for (const word of ["page", "main", "code", "test", "team", "role", "company"]) expect(wordsOf(word).has(word), word).toBe(false);
+    expect(wordsOf("python docker kubernetes").size).toBe(3);
+  });
+  it("test_R36_low_match_is_true_unless_some_entry_scores_at_least_2", () => {
+    const entries: TailorEntry[] = [{ id: "1", kind: "project", title: "Jeu React", organization: null, description: "python" }];
+    expect(tailor(entries, { title: "", text: "comptabilité fournisseurs" }).lowMatch).toBe(true);
+    expect(tailor(entries, { title: "", text: "react" }).lowMatch).toBe(true); // score 1
+    expect(tailor(entries, { title: "", text: "react python" }).lowMatch).toBe(false);
+    expect(tailor([], { title: "", text: "react python" }).lowMatch).toBe(true);
+  });
+});
+
+describe("R37 job title among the candidates (pure)", () => {
+  it("test_R37_real_lever_titles_the_job_is_chosen_not_the_company", () => {
+    // Page titles and headings seen on real public offers: "<company> - <job>" with the company name as the first h1.
+    expect(pickTitle(["Scaleway", "Scaleway - Senior Frontend Developer"])).toBe("Senior Frontend Developer");
+    expect(pickTitle(["Scaleway", "Senior Software Engineer - Kubernetes Specialist", "Scaleway - Senior Software Engineer - Kubernetes Specialist"])).toBe("Senior Software Engineer");
+    expect(pickTitle(["Scaleway", "Scaleway - Administrative Customer Care Officer - Internship"])).toBe("Administrative Customer Care Officer");
+    expect(pickTitle(["Scaleway - Site Reliability Engineer (SRE) - AI GPU Clusters"])).toBe("Site Reliability Engineer (SRE)");
+    expect(pickTitle(["Scaleway - Datacenter IT Technician"])).toBe("Datacenter IT Technician");
+  });
+  it("test_R37_french_titles_contract_words_count_half_and_gender_marks_are_removed", () => {
+    expect(pickTitle(["Alternance Développeur Full Stack H/F"])).toBe("Alternance Développeur Full Stack");
+    expect(pickTitle(["Acme", "Stage - Ingénieur logiciel (F/H) | Paris"])).toBe("Ingénieur logiciel");
+    expect(pickTitle(["Développeur web | Acme", "Stagiaire"])).toBe("Développeur web");
+  });
+  it("test_R37_the_earliest_candidate_wins_a_tie_and_with_no_job_word_the_first_one_is_cleaned", () => {
+    expect(pickTitle(["Chef de projet", "Responsable projet"])).toBe("Chef de projet");
+    expect(pickTitle(["Offre d'emploi - Acme"])).toBe("Offre d'emploi");
+    expect(pickTitle([])).toBe("");
+    expect(pickTitle(["x".repeat(200) + " developer"]).length).toBeLessThanOrEqual(80);
+  });
+  it("test_R37_the_route_uses_the_candidates_sent_by_the_page", async () => {
+    const u = await signup();
+    await seed(u.token, [e("project", "Jeu React", "react typescript")]);
+    const r = await call("POST", "/cv/tailor", u.token, { title: "Scaleway", titles: ["Scaleway", "Scaleway - Senior Frontend Developer"], text: "react typescript frontend" });
+    expect(r.status).toBe(200);
+    expect(r.body.jobTitle).toBe("Senior Frontend Developer");
+    expect(r.body.lowMatch).toBe(false);
+    expect((await call("POST", "/cv/tailor", u.token, { title: "x", titles: Array(11).fill("a"), text: "y" })).status).toBe(400);
   });
 });
 

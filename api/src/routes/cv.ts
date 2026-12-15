@@ -27,7 +27,11 @@ export const selectionBody = z.object({
   entryIds: z.array(z.string().uuid()).max(200),
   jobTitle: z.string().trim().max(80).nullable().optional(),
 }).strict();
-const tailorBody = z.object({ title: z.string().trim().max(300).default(""), text: z.string().max(20_000) }).strict();
+const tailorBody = z.object({
+  title: z.string().trim().max(300).default(""),
+  titles: z.array(z.string().trim().max(300)).max(10).optional(), // candidates read from the page (h1, h2, og:title, page title)
+  text: z.string().max(20_000),
+}).strict();
 const uploadQuery = z.object({ filename: z.string().trim().min(1).max(255).default("cv.pdf") });
 
 const attachment = (reply: FastifyReply, filename: string, pdf: Buffer) => {
