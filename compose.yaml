@@ -34,6 +34,8 @@ services:
       # api_user: no DDL rights (R4). The owner URL is never given to the API.
       DATABASE_URL: postgres://api_user:${API_DB_PASSWORD}@db:5432/${POSTGRES_DB}
       HOST: 0.0.0.0
+      # Optional: without a key the AI features stay off and the keyword tailoring (R36) is used. The key stays on the server (R5).
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
