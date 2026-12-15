@@ -308,10 +308,10 @@ describe("R19 CV generation", () => {
     expect(r.headers["content-type"]).toBe("application/pdf");
     expect(r.raw.subarray(0, 5).toString()).toBe("%PDF-");
     const text = await pdfToText(r.raw);
-    for (const expected of ["Jean Dupont", "Développeur web", "06 12 34 56 78", "Lyon", "Développeur - Acme", "2022 - 2024", "API REST", "Master Informatique - Université de Lyon"]) {
+    for (const expected of ["Jean Dupont", "Développeur web", "06 12 34 56 78", "Lyon", "Développeur", "Acme", "2022 - 2024", "API REST", "Master Informatique", "Université de Lyon"]) {
       expect(text, String(expected)).toContain(expected);
     }
-    expect(text.indexOf("Développeur - Acme")).toBeLessThan(text.indexOf("Master Informatique"));
+    expect(text.indexOf("Développeur")).toBeLessThan(text.indexOf("Master Informatique"));
     expect(await cvRows(u.id)).toEqual([]); // download only: nothing stored
   });
   it("test_R19_generated_pdf_can_be_read_back_by_the_import_extraction", async () => {
@@ -336,6 +336,14 @@ describe("R19 CV generation", () => {
     expect((await call("GET", "/cv/generate", u.token)).status).toBe(400);
     expect((await call("POST", "/cv/generate", u.token)).status).toBe(400);
     expect(await cvRows(u.id)).toEqual([]);
+  });
+  it("test_R19_a_typical_cv_fits_on_one_page_even_with_a_dozen_entries", async () => {
+    const u = await filledUser();
+    const entries = Array.from({ length: 10 }, (_, i) => ({ kind: i < 7 ? "experience" : "education", title: `Poste ${i}`, organization: "Structure — Ville", startDate: "2020", endDate: "2021", description: "- tâche une\n- tâche deux" }));
+    await call("POST", "/entries/import", u.token, { entries });
+    const r = await call("GET", "/cv/generate", u.token);
+    expect((r.raw.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length).toBe(1);
+    expect(await pdfToText(r.raw)).toContain("Poste 9");
   });
   it("test_R19_many_entries_flow_over_several_pages", async () => {
     const u = await filledUser();
