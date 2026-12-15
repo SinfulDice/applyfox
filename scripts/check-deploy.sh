@@ -12,7 +12,9 @@ test_R1_compose_up_starts_db_and_runs_migrations() {
     [ "$(docker compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep -c -E '^(db running 0|migrate exited 0)$')" = 2 ] && break
     sleep 1
   done
-  [ "$(echo "SELECT count(*) FROM pg_tables WHERE schemaname='public'" | psql_owner)" -ge 10 ]
+  [ "$(echo "SELECT count(*) FROM pg_tables WHERE schemaname='public'" | psql_owner)" -ge 10 ] || return 1
+  for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && return 0; sleep 1; done
+  return 1
 }
 
 test_R2_data_survives_db_container_removal() {
@@ -20,6 +22,7 @@ test_R2_data_survives_db_container_removal() {
   docker compose rm -sf db >/dev/null 2>&1 || return 1
   docker compose up -d >/dev/null 2>&1 || return 1
   for _ in $(seq 1 60); do echo "SELECT 1" | psql_owner >/dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && break; sleep 1; done
   [ "$(echo "SELECT count(*) FROM users WHERE email='r2@check.local'" | psql_owner)" = 1 ] || return 1
   echo "DELETE FROM users WHERE email='r2@check.local'" | psql_owner >/dev/null
 }

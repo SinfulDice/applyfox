@@ -31,3 +31,5 @@ export async function newUser(client: pg.Client, email: string) {
   const r = await client.query("INSERT INTO users(email, password_hash) VALUES ($1, 'x') RETURNING id", [email]);
   return r.rows[0].id as string;
 }
+
+export const apiUrl = () => `postgres://api_user:${API_DB_PASSWORD}@${host}/${POSTGRES_DB}`;

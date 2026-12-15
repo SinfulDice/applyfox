@@ -27,5 +27,19 @@ services:
         condition: service_healthy
     restart: "no"
 
+  api:
+    build: ./api
+    command: ["npx", "tsx", "src/server.ts"]
+    environment:
+      # api_user: no DDL rights (R4). The owner URL is never given to the API.
+      DATABASE_URL: postgres://api_user:${API_DB_PASSWORD}@db:5432/${POSTGRES_DB}
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   pgdata:
