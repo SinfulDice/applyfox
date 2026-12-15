@@ -26,3 +26,6 @@ label.check { display: flex; align-items: center; color: #222; font-size: 13px; 
 .entry-row { flex-wrap: wrap; }
 .entry-row button { margin: 0; padding: 3px 7px; }
 .entries li.entry-row .entry { flex: 1 0 100%; }
+details.list { margin: 8px 0; border: 1px solid #eee; border-radius: 4px; padding: 4px 10px; }
+details.list > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
+details.list > summary span { font-weight: 400; color: #777; }

@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/client.js";
-import { fieldMappings, userAnswers, users } from "../db/schema.js";
+import { MAX_SUMMARY, fieldMappings, userAnswers, users } from "../db/schema.js";
 
 const text = z.string().trim().max(500).nullable().optional();
 const profileBody = z.object({
@@ -15,6 +15,7 @@ const profileBody = z.object({
   linkedinUrl: text,
   websiteUrl: text,
   availability: text,
+  summary: z.string().trim().max(MAX_SUMMARY).nullable().optional().transform((v) => v || null),
 }).strict();
 
 const idParam = z.object({ id: z.string().uuid() });
@@ -28,7 +29,7 @@ const mappingBody = z.object({
 const profileColumns = {
   id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName, phone: users.phone,
   city: users.city, jobTitle: users.jobTitle, linkedinUrl: users.linkedinUrl, websiteUrl: users.websiteUrl,
-  availability: users.availability,
+  availability: users.availability, summary: users.summary,
 };
 
 export const profileRoutes = (db: Db): FastifyPluginAsync => async (app) => {

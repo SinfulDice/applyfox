@@ -9,9 +9,14 @@ export interface Suggestion {
     phone?: string;
     linkedinUrl?: string;
     websiteUrl?: string;
+    summary?: string;
   };
   experiences: EntrySuggestion[];
   educations: EntrySuggestion[];
+  projects: EntrySuggestion[];
+  skills: EntrySuggestion[];
+  languages: EntrySuggestion[];
+  interests: EntrySuggestion[];
 }
 export interface EntrySuggestion {
   title: string;
@@ -76,7 +81,7 @@ function findName(lines: string[]): { firstName: string; lastName: string } | un
 
 // ---------- sections ----------
 
-type SectionKind = "experience" | "education" | "other";
+type SectionKind = "experience" | "education" | "project" | "skill" | "language" | "interest" | "summary" | "other";
 const HEADINGS: Record<SectionKind, string[]> = {
   experience: [
     "experience", "experiences", "experience professionnelle", "experiences professionnelles", "parcours professionnel",
@@ -87,19 +92,24 @@ const HEADINGS: Record<SectionKind, string[]> = {
     "formation", "formations", "formation et diplomes", "education", "etudes", "parcours scolaire", "parcours academique",
     "diplomes", "cursus", "scolarite", "education and training", "academic background",
   ],
+  project: ["projets", "projects", "projets personnels", "personal projects", "projets academiques", "realisations", "projets et realisations"],
+  skill: ["competences", "competences techniques", "skills", "technical skills", "competences cles", "key skills", "technologies"],
+  language: ["langues", "languages", "langues parlees", "competences linguistiques"],
+  interest: ["centres d'interet", "centres d interet", "centre d'interet", "interets", "interests", "loisirs", "hobbies", "passions"],
+  summary: ["profil", "profile", "summary", "professional summary", "a propos", "about", "about me", "a propos de moi", "presentation", "objectif", "objective"],
   other: [
-    "competences", "competences techniques", "skills", "technical skills", "langues", "languages", "centres d'interet",
-    "centres d interet", "interets", "interests", "loisirs", "hobbies", "projets", "projects", "projets personnels", "profil",
-    "profile", "resume", "summary", "certifications", "contact", "contacts", "references", "a propos", "about", "about me",
-    "informations", "informations personnelles", "benevolat", "vie associative", "atouts", "outils", "logiciels", "qualites",
+    "resume", "certifications", "contact", "contacts", "coordonnees", "references", "informations", "informations personnelles",
+    "benevolat", "vie associative", "atouts", "outils", "logiciels", "qualites", "savoir etre", "soft skills", "permis",
   ],
 };
+const SKILL_CATEGORIES = new Set(["outils", "logiciels", "atouts", "qualites"]);
+const SECTION_KINDS = Object.keys(HEADINGS) as SectionKind[];
 
 function sectionOf(line: string): SectionKind | null {
   if (line.length > 40) return null;
   const n = norm(line);
   if (!n) return null;
-  for (const kind of ["experience", "education", "other"] as const) if (HEADINGS[kind].includes(n)) return kind;
+  for (const kind of SECTION_KINDS) if (HEADINGS[kind].includes(n)) return kind;
   return null;
 }
 
@@ -117,7 +127,7 @@ const UNITS = "mois|semaines?|sem|ans?|jours?|months?|weeks?|years?";
 const RANGE = new RegExp(`(${DATE})${SEP}(${DATE}|${PRESENT})|(?:depuis|since|from)\\s+(${DATE})(?:\\s*\\((${PRESENT})\\))?`, "iu");
 const SINGLE = new RegExp(`((?:${DATE})(?:\\s*,\\s*\\d+\\s*(?:${UNITS})\\b)?)`, "iu");
 
-interface DateLine { start: string; end: string | null; rest: string; note: string | null }
+interface DateLine { start: string | null; end: string | null; rest: string; note: string | null }
 
 /**
  * A "date line" carries a date at its start or end and little else (a title, a company).
@@ -151,6 +161,27 @@ function parseDateLine(line: string): DateLine | null {
 const BULLET = /^[-•·▪*–—►➢▶◦○●]\s*/u;
 const isBullet = (l: string) => BULLET.test(l);
 
+/**
+ * A date line, or a "Type | Company | detail" line without a date (project lines: "Projet d'école | 1 semaine").
+ * Both complete the title written on the line before.
+ */
+function parseMeta(line: string): DateLine | null {
+  const date = parseDateLine(line);
+  if (date) return date;
+  if (BULLET.test(line) || line.length > 160 || !line.includes(" | ")) return null;
+  let start: string | null = null;
+  let end: string | null = null;
+  const kept: string[] = [];
+  const notes: string[] = [];
+  for (const part of line.split("|").map((p) => p.trim()).filter(Boolean)) {
+    const d: DateLine | null = start === null ? parseDateLine(part) : null;
+    if (d && d.rest === "") { start = d.start; end = d.end; continue; }
+    if (/^(d[eé]mo|lien|url|site|code)\b/i.test(part)) { notes.push(part); continue; }
+    kept.push(part);
+  }
+  return { start, end, rest: kept.join(" | "), note: notes.length ? notes.join(" ") : null };
+}
+
 interface Draft { header: string[]; start: string | null; end: string | null; desc: string[]; notes: string[]; dateFirst: boolean }
 
 function split(header: string[]): { title: string; organization: string | null } {
@@ -163,7 +194,7 @@ function split(header: string[]): { title: string; organization: string | null }
   return { title: line, organization: null };
 }
 
-function parseEntries(lines: string[], kind: "experience" | "education"): EntrySuggestion[] {
+function parseEntries(lines: string[], kind: "experience" | "education" | "project"): EntrySuggestion[] {
   const drafts: Draft[] = [];
   let cur = null as Draft | null;
   let closed = true; // true after a blank line: the next text line starts a new entry
@@ -180,7 +211,7 @@ function parseEntries(lines: string[], kind: "experience" | "education"): EntryS
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) { closed = cur !== null; continue; }
-    const date = parseDateLine(line);
+    const date = parseMeta(line);
     if (date) {
       // "Title / Company" then the date line: the date belongs to that entry.
       // "Title" on one line, "Type — Company | date" on the next: the date line completes the title line.
@@ -245,6 +276,58 @@ function parseEntries(lines: string[], kind: "experience" | "education"): EntryS
   return out;
 }
 
+// ---------- skills, languages, interests ----------
+
+const CONNECTOR = /(?:^|\s)(?:en|de|du|des|et|ou|avec|à|la|le|les|d'|l'|and|or|with|of|the)$/i;
+const stripBullet = (l: string) => l.replace(BULLET, "").trim();
+
+/** "Langages" / "Python, Go" pairs (or "Langages : Python, Go"). Wrapped item lines are joined to their category. */
+function parseSkills(lines: string[]): EntrySuggestion[] {
+  const clean = lines.map((l) => l.trim()).filter(Boolean);
+  if (clean.length >= 2 && clean.every(isBullet)) {
+    return [{ title: "Compétences", organization: null, startDate: null, endDate: null, description: clean.map(stripBullet).join(", ").slice(0, 2000) }];
+  }
+  const groups: { title: string; items: string[] }[] = [];
+  let cur: { title: string; items: string[] } | null = null;
+  for (const line of clean.map(stripBullet)) {
+    const prev = cur?.items.at(-1);
+    const continuation = !!cur && !!prev && (/[,;]$/.test(prev) || CONNECTOR.test(prev) || /^\p{Ll}/u.test(line));
+    if (continuation) { cur!.items.push(line); continue; }
+    const inline = /^([^:,;]{2,30})\s*:\s*(.+)$/.exec(line);
+    if (inline) { cur = { title: inline[1].trim(), items: [inline[2].trim()] }; groups.push(cur); continue; }
+    const looksCategory = line.length <= 40 && !/[,;:]/.test(line) && !/^\p{Ll}/u.test(line);
+    if (cur && cur.items.length === 0) { cur.items.push(line); continue; } // first line under a category
+    if (looksCategory) { cur = { title: line, items: [] }; groups.push(cur); continue; }
+    if (!cur) { cur = { title: "Compétences", items: [line] }; groups.push(cur); continue; }
+    cur.items.push(line);
+  }
+  return groups
+    .filter((g) => g.items.length)
+    .slice(0, 20)
+    .map((g) => ({ title: g.title.slice(0, 200), organization: null, startDate: null, endDate: null, description: g.items.join(" ").replace(/\s+/g, " ").slice(0, 2000) }));
+}
+
+/** "Anglais : B2", "Allemand - A1", "Espagnol (courant)", "Anglais B2". The level goes in the description. */
+function parseLanguages(lines: string[]): EntrySuggestion[] {
+  const out: EntrySuggestion[] = [];
+  for (const raw of lines) {
+    const line = stripBullet(raw);
+    if (!line || line.length > 80) continue;
+    const m =
+      /^(.+?)\s*(?:[:–—]|\s-\s)\s*(.+)$/.exec(line) ??
+      /^(.+?)\s*\(([^)]+)\)$/.exec(line) ??
+      /^(.+?)\s+([ABC][12]|courant|natif|native|bilingue|maternelle|d[eé]butant|interm[eé]diaire|avanc[eé]|scolaire|fluent|beginner|intermediate|advanced)$/i.exec(line);
+    out.push({ title: (m ? m[1] : line).trim(), organization: null, startDate: null, endDate: null, description: m ? m[2].trim() : null });
+  }
+  return out.slice(0, 15);
+}
+
+/** One interest per bullet or per comma-separated item. */
+function parseInterests(lines: string[]): EntrySuggestion[] {
+  const items = lines.flatMap((l) => stripBullet(l).split(/\s*[,;·|]\s*/)).map((t) => t.trim()).filter((t) => t && t.length <= 60);
+  return [...new Set(items)].slice(0, 15).map((title) => ({ title, organization: null, startDate: null, endDate: null, description: null }));
+}
+
 // ---------- entry point ----------
 
 export function extractFromText(rawText: string): Suggestion {
@@ -264,16 +347,24 @@ export function extractFromText(rawText: string): Suggestion {
   const github = GITHUB.exec(text)?.[0];
   if (github) profile.websiteUrl = withScheme(github);
 
-  const sections: Record<"experience" | "education", string[]> = { experience: [], education: [] };
+  const sections = Object.fromEntries(SECTION_KINDS.map((k) => [k, [] as string[]])) as Record<SectionKind, string[]>;
   let current: SectionKind | null = null;
   for (const line of lines) {
     const kind = sectionOf(line);
-    if (kind) { current = kind; continue; }
+    // "Outils" is a category of the skills list, not a new section, when it appears inside "Compétences".
+    const category = current === "skill" && kind === "other" && SKILL_CATEGORIES.has(norm(line));
+    if (kind && !category) { current = kind; continue; }
     if (current && current !== "other") sections[current].push(line);
   }
+  const summary = sections.summary.map((l) => l.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 1500);
+  if (summary) profile.summary = summary;
   return {
     profile,
     experiences: parseEntries(sections.experience, "experience"),
     educations: parseEntries(sections.education, "education"),
+    projects: parseEntries(sections.project, "project"),
+    skills: parseSkills(sections.skill),
+    languages: parseLanguages(sections.language),
+    interests: parseInterests(sections.interest),
   };
 }

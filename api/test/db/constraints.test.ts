@@ -94,6 +94,14 @@ describe("R10 constraints", () => {
     expect(await failure(db, ins, [u, "experience", 0, "  "])).toMatchObject({ code: "23514", constraint: "cv_entries_title_not_blank_ck" });
     expect(await failure(db, ins, ["00000000-0000-0000-0000-000000000000", "experience", 0, "x"])).toMatchObject({ code: "23503", constraint: "cv_entries_user_fk" });
     expect(await failure(db, ins, [u, "education", 0, "Master"])).toBeNull();
+    for (const kind of ["project", "skill", "language", "interest"]) expect(await failure(db, ins, [u, kind, 0, "x"]), kind).toBeNull();
+  });
+
+  it("test_R10_profile_summary_limited_to_1500_characters", async () => {
+    const u = await user();
+    const upd = "UPDATE users SET summary = repeat('x', $2::int) WHERE id = $1";
+    expect(await failure(db, upd, [u, 1501])).toMatchObject({ code: "23514", constraint: "users_summary_len_ck" });
+    expect(await failure(db, upd, [u, 1500])).toBeNull();
   });
 
   it("test_R10_foreign_key_rejects_unknown_parent", async () => {

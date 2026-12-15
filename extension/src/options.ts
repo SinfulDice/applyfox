@@ -1,5 +1,5 @@
 import { ApiError, api, clearToken, getToken, h, PROFILE_FIELDS, setToken } from "./api.js";
-import { cvView, entriesView } from "./cv-ui.js";
+import { KINDS, cvView, entriesView } from "./cv-ui.js";
 
 const app = document.getElementById("app")!;
 type Profile = Record<string, string | null>;
@@ -34,13 +34,17 @@ function loginView(message = "") {
 }
 
 function profileView(profile: Profile) {
-  const inputs = new Map<string, HTMLInputElement>();
+  const inputs = new Map<string, HTMLInputElement | HTMLTextAreaElement>();
   const msg = h("div", { className: "msg" });
-  const form = PROFILE_FIELDS.flatMap(([key, label]) => {
+  const form: HTMLElement[] = PROFILE_FIELDS.flatMap(([key, label]) => {
     const input = h("input", { value: profile[key] ?? "", type: key === "email" ? "email" : "text" });
     inputs.set(key, input);
     return [h("label", { textContent: label }), input];
   });
+  // Short text shown at the top of the generated CV (R16); not used to fill forms.
+  const summary = h("textarea", { value: profile.summary ?? "", rows: 4, maxLength: 1500, placeholder: "2-3 phrases : qui vous êtes et ce que vous cherchez" });
+  inputs.set("summary", summary);
+  form.push(h("label", { textContent: "Profil pour le CV (résumé, 1 500 caractères maximum)" }), summary);
   const save = h("button", {
     className: "primary", textContent: "Enregistrer le profil",
     onclick: async () => {
@@ -88,8 +92,8 @@ async function render(notice = "") {
       ...(notice ? [h("div", { className: "msg ok", textContent: notice })] : []),
       ...profileView(profileData),
       ...(await cvView(profileData, render)),
-      ...(await entriesView("experience", "Expériences", "Ajouter une expérience")),
-      ...(await entriesView("education", "Formations", "Ajouter une formation")),
+      h("h2", { textContent: "Listes du CV" }),
+      ...(await Promise.all(KINDS.map(entriesView))),
       ...(await answersView()), h("h2", { textContent: "Compte" }), logout);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return loginView("Session expirée, reconnectez-vous.");

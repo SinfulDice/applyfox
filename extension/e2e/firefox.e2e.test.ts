@@ -97,7 +97,8 @@ describe("the extension loaded in Firefox", () => {
     writeFileSync(file, makePdf([
       "Jean DUPONT", "jean.dupont@example.com", "06 12 34 56 78", "EXPERIENCE PROFESSIONNELLE",
       "Developpeur web - Acme SAS", "Sept 2022 - Aout 2024", "- Creation d'une API", "FORMATION",
-      "2020 - 2022 | Master Informatique, Universite de Lyon", "COMPETENCES", "TypeScript",
+      "2020 - 2022 | Master Informatique, Universite de Lyon", "COMPETENCES", "Langages", "TypeScript, Go",
+      "LANGUES", "Anglais : B2", "PROFIL", "Etudiant motive.",
     ]));
     await driver.findElement(By.css("input[type=file]")).sendKeys(file);
     await driver.findElement(By.xpath("//button[text()='Importer un CV (PDF)']")).click();
@@ -105,13 +106,19 @@ describe("the extension loaded in Firefox", () => {
     const proposals = await driver.findElement(By.css(".proposals")).getText();
     expect(proposals).toContain("Propositions tirées du CV");
     expect(proposals).toContain("(actuel : Pierre)"); // the existing first name is not silently replaced
+    expect(proposals).toContain("Compétences");
+    expect(proposals).toContain("Anglais — B2");
+    expect(await driver.findElement(By.css(".proposals textarea")).getAttribute("value")).toBe("Etudiant motive."); // summary proposal
     // nothing saved yet (R18): the entries lists are still empty
-    expect(await driver.findElement(By.xpath("//h2[text()='Expériences']/following-sibling::ul[1]")).getText()).toBe("Aucune entrée.");
+    expect(await driver.findElement(By.xpath("//details[summary[starts-with(., 'Expériences')]]//ul")).getText()).toBe("Aucune entrée.");
 
     await driver.findElement(By.xpath("//button[text()='Enregistrer la sélection']")).click();
     await driver.wait(until.elementLocated(By.xpath("//div[starts-with(text(), 'Enregistré')]")), 10_000);
     await driver.wait(until.elementLocated(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]")), 10_000);
     await driver.findElement(By.xpath("//li[contains(., 'Master Informatique')]"));
+    await driver.findElement(By.xpath("//details[summary[starts-with(., 'Compétences (1)')]]//li[contains(., 'Langages : TypeScript, Go')]"));
+    await driver.findElement(By.xpath("//details[summary[starts-with(., 'Langues (1)')]]//li[contains(., 'Anglais — B2')]"));
+    expect(await driver.findElement(By.xpath("//label[contains(., 'Profil pour le CV')]/following-sibling::textarea[1]")).getAttribute("value")).toBe("Etudiant motive.");
     expect(await driver.findElement(By.xpath("//label[text()='Prénom']/following-sibling::input[1]")).getAttribute("value")).toBe("Pierre");
     expect(await driver.findElement(By.xpath("//label[text()='Nom']/following-sibling::input[1]")).getAttribute("value")).toBe("Dupont");
     await driver.findElement(By.xpath("//span[contains(., 'CV courant : cv-test.pdf')]"));
@@ -123,8 +130,8 @@ describe("the extension loaded in Firefox", () => {
     // Re-importing the same CV offers to replace the entries, so nothing is duplicated.
     await driver.findElement(By.css("input[type=file]")).sendKeys(file);
     await driver.findElement(By.xpath("//button[text()='Remplacer le CV (PDF)']")).click();
-    await driver.wait(until.elementLocated(By.xpath("//label[contains(., 'Remplacer les expériences et formations existantes')]")), 15_000);
-    expect(await driver.findElement(By.xpath("//label[contains(., 'Remplacer les expériences')]/input")).isSelected()).toBe(true); // ticked by default
+    await driver.wait(until.elementLocated(By.xpath("//label[contains(., 'Remplacer les entrées existantes')]")), 15_000);
+    expect(await driver.findElement(By.xpath("//label[contains(., 'Remplacer les entrées')]/input")).isSelected()).toBe(true); // ticked by default
     await driver.findElement(By.xpath("//button[text()='Enregistrer la sélection']")).click();
     await driver.wait(until.elementLocated(By.xpath("//div[starts-with(text(), 'Enregistré')]")), 10_000);
     await driver.wait(until.elementLocated(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]")), 10_000);

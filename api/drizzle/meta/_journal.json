@@ -15,6 +15,13 @@
       "when": 1797336981316,
       "tag": "0001_cv_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797339307935,
+      "tag": "0002_cv_sections",
+      "breakpoints": true
     }
   ]
 }

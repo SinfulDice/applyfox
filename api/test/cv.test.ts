@@ -190,6 +190,35 @@ describe("R18 / R18b extraction", () => {
     expect(s.educations.map((e: any) => e.title)).toEqual(["Licence Info"]);
     expect(s.experiences[0]).toMatchObject({ organization: "Stage — Acme, Lyon", startDate: "2025, 3 mois" });
   });
+  it("test_R18_summary_projects_skills_languages_and_interests_from_a_real_layout", () => {
+    // Text order of a two-column CV read with pdftotext -raw (invented content).
+    const s = extractFromText([
+      "MARIE MARTIN", "COORDONNÉES", "Tél. : 06 11 22 33 44", "COMPÉTENCES",
+      "Langages", "Python, Go, SQL,", "Rust", "Front-end", "React, Vue",
+      "Intelligence artificielle", "Réseau de neurones avec PyTorch,", "ONNX ; LLM en", "local (Ollama)",
+      "Outils", "Git, Docker",
+      "SAVOIR-ÊTRE", "• Autonomie", "LANGUES", "• Anglais : B2", "• Allemand - A1", "• Espagnol (courant)",
+      "CENTRES D'INTÉRÊT", "• Lecture", "• Escalade, Cinéma",
+      "PROFIL", "Étudiante en informatique,", "à la recherche d'une alternance.",
+      "PROJETS", "Application de météo", "Projet personnel | 2025 | démo : exemple.fr/meteo", "• API en Go", "• Interface React",
+      "Jeu de plateforme", "Projet d'école | 2 semaines", "• Chef de projet",
+      "EXPÉRIENCES PROFESSIONNELLES", "Vendeuse", "CDD — Boutique X, Lyon | 2024, 2 mois",
+    ].join("\n"));
+    expect(s.profile.summary).toBe("Étudiante en informatique, à la recherche d'une alternance.");
+    expect(s.skills.map((e) => [e.title, e.description])).toEqual([
+      ["Langages", "Python, Go, SQL, Rust"], ["Front-end", "React, Vue"],
+      ["Intelligence artificielle", "Réseau de neurones avec PyTorch, ONNX ; LLM en local (Ollama)"], ["Outils", "Git, Docker"],
+    ]);
+    expect(s.languages.map((e) => [e.title, e.description])).toEqual([["Anglais", "B2"], ["Allemand", "A1"], ["Espagnol", "courant"]]);
+    expect(s.interests.map((e) => e.title)).toEqual(["Lecture", "Escalade", "Cinéma"]);
+    expect(s.projects.map((e) => [e.title, e.organization, e.startDate])).toEqual([["Application de météo", "Projet personnel", "2025"], ["Jeu de plateforme", "Projet d'école | 2 semaines", null]]);
+    expect(s.projects[0].description).toBe("démo : exemple.fr/meteo\n- API en Go\n- Interface React");
+    expect(s.experiences.map((e) => e.title)).toEqual(["Vendeuse"]); // the soft-skills section is ignored, nothing leaks into it
+  });
+  it("test_R18_skills_given_as_a_bullet_list_or_inline_pairs", () => {
+    expect(extractFromText("Compétences\n• Python\n• Go\n• SQL").skills).toEqual([{ title: "Compétences", organization: null, startDate: null, endDate: null, description: "Python, Go, SQL" }]);
+    expect(extractFromText("Skills\nLanguages : Python, Go\nTools : Git").skills.map((e) => [e.title, e.description])).toEqual([["Languages", "Python, Go"], ["Tools", "Git"]]);
+  });
   it("test_R18_education_without_dates_gives_one_entry_per_line", () => {
     const s = extractFromText("Études\nMaster Informatique, Université Paris\nBaccalauréat scientifique, Lycée Hugo\n");
     expect(s.educations.map((e) => e.title)).toEqual(["Master Informatique", "Baccalauréat scientifique"]);
@@ -202,7 +231,7 @@ describe("R18 / R18b extraction", () => {
     const u = await signup();
     const r = await upload(u.token, await makePdf([]));
     expect(r.status).toBe(200);
-    expect(r.body.suggestions).toEqual({ profile: {}, experiences: [], educations: [] });
+    expect(r.body.suggestions).toEqual({ profile: {}, experiences: [], educations: [], projects: [], skills: [], languages: [], interests: [] });
     expect(await cvRows(u.id)).toHaveLength(1); // the CV itself is still stored
   });
   it("test_R18b_pdf_without_known_section_gives_empty_entries", async () => {
@@ -310,6 +339,26 @@ describe("R16 experiences and educations", () => {
     await call("POST", "/entries/import", u.token, { replace: false, entries: [entry({ title: "Two" })] });
     expect((await entryRows(u.id)).map((e) => `${e.title}:${e.position}`)).toEqual(["One:0", "Two:1"]);
   });
+  it("test_R16_projects_skills_languages_and_interests_are_stored_as_ordered_lists", async () => {
+    const u = await signup();
+    for (const e of [entry({ kind: "project", title: "P1" }), entry({ kind: "skill", title: "Langages", organization: null, description: "Python, Go" }),
+      entry({ kind: "language", title: "Anglais", description: "B2" }), entry({ kind: "interest", title: "Lecture" }), entry({ kind: "skill", title: "Outils", description: "Git" })]) {
+      expect((await call("POST", "/entries", u.token, e)).status).toBe(201);
+    }
+    expect((await entryRows(u.id)).map((e) => `${e.kind}:${e.title}:${e.position}`)).toEqual([
+      "interest:Lecture:0", "language:Anglais:0", "project:P1:0", "skill:Langages:0", "skill:Outils:1"]);
+    const skills = (await call("GET", "/entries", u.token)).body.filter((e: any) => e.kind === "skill");
+    expect((await call("PUT", "/entries/order", u.token, { kind: "skill", ids: [skills[1].id, skills[0].id] })).status).toBe(204);
+    expect((await call("GET", "/entries", u.token)).body.filter((e: any) => e.kind === "skill").map((e: any) => e.title)).toEqual(["Outils", "Langages"]);
+  });
+  it("test_R16_profile_summary_is_saved_read_back_and_limited_to_1500_characters", async () => {
+    const u = await signup();
+    expect((await call("PUT", "/profile", u.token, { summary: "  Étudiant motivé.  " })).body.summary).toBe("Étudiant motivé.");
+    expect((await call("GET", "/profile", u.token)).body.summary).toBe("Étudiant motivé.");
+    expect((await call("PUT", "/profile", u.token, { summary: "x".repeat(1501) })).status).toBe(400);
+    expect((await call("PUT", "/profile", u.token, { summary: "x".repeat(1500) })).status).toBe(200);
+    expect((await call("PUT", "/profile", u.token, { summary: "" })).body.summary).toBeNull();
+  });
   it("test_R16_deleting_the_user_deletes_the_entries_and_the_cv", async () => {
     const u = await signup();
     await call("POST", "/entries", u.token, entry());
@@ -348,6 +397,39 @@ describe("R19 CV generation", () => {
     expect(s.profile).toMatchObject({ firstName: "Jean", lastName: "Dupont" });
     expect(s.experiences[0]).toMatchObject({ title: "Développeur", organization: "Acme", startDate: "2022", endDate: "2024" });
     expect(s.educations[0]).toMatchObject({ title: "Master Informatique", organization: "Université de Lyon" });
+  });
+  it("test_R19_two_column_cv_has_every_section_and_empty_sections_are_not_drawn", async () => {
+    const u = await filledUser();
+    await call("PUT", "/profile", u.token, { summary: "Étudiant en alternance." });
+    await call("POST", "/entries/import", u.token, { entries: [
+      { kind: "project", title: "Jeu web", organization: "Projet personnel", startDate: "2026", description: "- Réseau de neurones" },
+      { kind: "skill", title: "Langages", description: "Python, Go" }, { kind: "skill", title: "Outils", description: "Git, Docker" },
+      { kind: "language", title: "Anglais", description: "B2" }, { kind: "interest", title: "Lecture" },
+    ] });
+    const text = await pdfToText((await call("GET", "/cv/generate", u.token)).raw);
+    for (const expected of ["PROFIL", "Étudiant en alternance.", "EXPÉRIENCES PROFESSIONNELLES", "PROJETS", "Jeu web", "FORMATION", "COMPÉTENCES", "Langages", "Python, Go", "LANGUES", "Anglais", "B2", "CENTRES D'INTÉRÊT", "Lecture"]) {
+      expect(text, expected).toContain(expected);
+    }
+    const bare = await signup();
+    await call("PUT", "/profile", bare.token, { firstName: "Solo" });
+    await call("POST", "/entries", bare.token, { kind: "experience", title: "Seul poste" });
+    const bareText = await pdfToText((await call("GET", "/cv/generate", bare.token)).raw);
+    for (const absent of ["PROFIL", "PROJETS", "COMPÉTENCES", "LANGUES", "CENTRES D'INTÉRÊT", "FORMATION"]) expect(bareText, absent).not.toContain(absent);
+    expect(bareText).toContain("Seul poste");
+  });
+  it("test_R19_generated_two_column_cv_is_read_back_by_the_import_extraction", async () => {
+    const u = await filledUser();
+    await call("PUT", "/profile", u.token, { summary: "Étudiant en alternance." });
+    await call("POST", "/entries/import", u.token, { entries: [
+      { kind: "skill", title: "Langages", description: "Python, Go" }, { kind: "skill", title: "Outils", description: "Git, Docker" },
+      { kind: "language", title: "Anglais", description: "B2" }, { kind: "interest", title: "Lecture" }, { kind: "interest", title: "Escalade" },
+    ] });
+    const s = extractFromText(await pdfToText((await call("GET", "/cv/generate", u.token)).raw));
+    expect(s.profile.summary).toBe("Étudiant en alternance.");
+    expect(s.skills.map((e) => [e.title, e.description])).toEqual([["Langages", "Python, Go"], ["Outils", "Git, Docker"]]);
+    expect(s.languages.map((e) => [e.title, e.description])).toEqual([["Anglais", "B2"]]);
+    expect(s.interests.map((e) => e.title)).toEqual(["Lecture", "Escalade"]);
+    expect(s.experiences[0]).toMatchObject({ title: "Développeur", organization: "Acme" });
   });
   it("test_R19_post_makes_the_generated_pdf_the_current_cv_replacing_the_old_one", async () => {
     const u = await filledUser();

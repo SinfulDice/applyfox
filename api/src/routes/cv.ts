@@ -80,7 +80,7 @@ export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
     const [profile] = await db
       .select({
         firstName: users.firstName, lastName: users.lastName, email: users.email, phone: users.phone, city: users.city,
-        jobTitle: users.jobTitle, linkedinUrl: users.linkedinUrl, websiteUrl: users.websiteUrl,
+        jobTitle: users.jobTitle, linkedinUrl: users.linkedinUrl, websiteUrl: users.websiteUrl, summary: users.summary,
       })
       .from(users)
       .where(eq(users.id, userId));

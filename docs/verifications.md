@@ -18,7 +18,8 @@ Prérequis : un utilisateur, une entreprise, une offre et une candidature existe
 | 1 candidature par (user, offre) | deuxième `INSERT INTO applications(user_id,job_offer_id) VALUES (<u>,<offre>);` | `23505` | `applications_user_offer_uq` |
 | CV : PDF seulement | `INSERT INTO cvs(user_id,filename,mime_type,data) VALUES (<u>,'a.png','image/png','\x00');` | `23514` | `cvs_mime_type_ck` |
 | CV : ≤ 5 Mo | même requête avec `application/pdf` et `decode(repeat('00',5242881),'hex')` | `23514` | `cvs_size_ck` |
-| Expérience/formation : type fermé | `INSERT INTO cv_entries(user_id,kind,position,title) VALUES (<u>,'hobby',0,'x');` | `23514` | `cv_entries_kind_ck` |
+| Listes du CV : type fermé (experience, education, project, skill, language, interest) | `INSERT INTO cv_entries(user_id,kind,position,title) VALUES (<u>,'hobby',0,'x');` | `23514` | `cv_entries_kind_ck` |
+| Résumé de profil ≤ 1 500 caractères | `UPDATE users SET summary = repeat('x',1501) WHERE id=<u>;` | `23514` | `users_summary_len_ck` |
 | Expérience/formation : intitulé non vide | même requête avec `kind='experience'` et `title='  '` | `23514` | `cv_entries_title_not_blank_ck` |
 | Expérience/formation : position ≥ 0 | même requête avec `position=-1` | `23514` | `cv_entries_position_ck` |
 | Clé étrangère | `INSERT INTO companies(user_id,name) VALUES (gen_random_uuid(),'Ghost');` | `23503 violates foreign key constraint` | `companies_user_fk` |
@@ -56,7 +57,7 @@ companies|0   job_offers|0   applications|0   application_answers|0
 ```
 Pourquoi ça marche : la réponse vide n'est pas refusée par Zod mais par le `CHECK application_answers_value_not_blank_ck`, donc **après** les écritures de l'entreprise, de l'offre, de la candidature et des 11 premières réponses. `db.transaction` (`api/src/routes/applications.ts`) annule tout. Voir `docs/explications/transactions.md`.
 
-## R16–R19, R24 — CV : import, extraction, expériences/formations, génération
+## R16–R19, R24 — CV : import, extraction, listes (expériences, formations, projets, compétences, langues, intérêts), génération
 `cd api && npm test` : `api/test/cv.test.ts` (`test_R16_…` à `test_R19_…`, vrais PDF générés puis lus par `pdftotext`, appels HTTP sur la base). Prérequis hors Docker : `pdftotext` (`sudo apt install poppler-utils`) ; dans la pile Docker, poppler est installé par `api/Dockerfile`.
 À la main, avec un jeton (`TOKEN` issu de `POST /auth/login`) et un PDF `cv.pdf` :
 ```bash
@@ -67,7 +68,7 @@ curl -i -X PUT localhost:3000/cv -H "authorization: Bearer $TOKEN" -H 'content-t
 ```
 Réimport sans doublon : `POST /entries/import` avec `"replace": true` supprime les entrées du même type puis insère les nouvelles (test `test_R18_replace_…`, atomique et limité à l'utilisateur).
 Dans la base : `SELECT filename, octet_length(data) FROM cvs;` (une seule ligne par utilisateur, R17) et `SELECT kind, position, title FROM cv_entries ORDER BY kind, position;` (R16).
-Limite connue : l'extraction par règles (R18) lit bien les CV simples en texte avec des titres de section classiques ; sur des colonnes mélangées ou un scan, les propositions sont partielles ou vides (R18b), d'où la validation obligatoire. Le modèle PDF de R19 (en-tête avec contacts à droite, dates alignées à droite, puces ; tailles réduites jusqu à 76 % pour tenir sur une page quand c est possible) n utilise que les polices standard (Latin-1) : un emoji ou un caractère hors Latin-1 n'apparaît pas.
+Limite connue : l'extraction par règles (R18) lit bien les CV simples en texte avec des titres de section classiques ; sur des colonnes mélangées ou un scan, les propositions sont partielles ou vides (R18b), d'où la validation obligatoire. Le modèle PDF de R19 (deux colonnes : colonne principale profil/expériences/projets/formation, colonne latérale compétences/langues/centres d'intérêt, sections vides non dessinées ; en-tête avec contacts à droite, dates alignées à droite, puces ; tailles réduites jusqu à 76 % pour tenir sur une page quand c est possible) n utilise que les polices standard (Latin-1) : un emoji ou un caractère hors Latin-1 n'apparaît pas.
 Côté extension : `test_R24_…` (`npm test`, jsdom) et `test_R24_cv_is_attached_with_datatransfer_…` (`npm run e2e`, vrai Firefox : `DataTransfer` réel, événement `change` reçu par la page). `test_R17_R18_R16_R19_…` (e2e) déroule la page d'options : import d'un PDF, propositions affichées sans rien enregistrer, le prénom existant n'est pas remplacé par défaut, validation, listes remplies, génération et CV courant.
 
 ## Extension — contrôles manuels (Pierre-Antoine)

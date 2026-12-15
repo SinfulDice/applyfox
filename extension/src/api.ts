@@ -35,12 +35,16 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
 // ---- CV (R17-R19) ----
 export interface CvMeta { filename: string; size: number; updatedAt: string }
 export interface EntrySuggestion { title: string; organization: string | null; startDate: string | null; endDate: string | null; description: string | null }
+export type EntryKind = "experience" | "education" | "project" | "skill" | "language" | "interest";
 export interface Suggestions {
-  profile: Partial<Record<ProfileKey, string>>;
+  profile: Partial<Record<ProfileKey | "summary", string>>;
   experiences: EntrySuggestion[];
   educations: EntrySuggestion[];
+  projects: EntrySuggestion[];
+  skills: EntrySuggestion[];
+  languages: EntrySuggestion[];
+  interests: EntrySuggestion[];
 }
-export type EntryKind = "experience" | "education";
 export interface Entry extends EntrySuggestion { id: string; kind: EntryKind; position: number }
 
 export const uploadCv = async (file: File): Promise<{ cv: CvMeta; suggestions: Suggestions }> =>

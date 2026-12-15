@@ -22,7 +22,8 @@ const userId = () => uuid("user_id").notNull();
 export const APPLICATION_STATUSES = ["draft", "applied", "interview", "offer", "rejected", "withdrawn"] as const;
 export const EVENT_TYPES = ["applied", "status_changed"] as const;
 export const MAX_CV_BYTES = 5 * 1024 * 1024;
-export const ENTRY_KINDS = ["experience", "education"] as const;
+export const ENTRY_KINDS = ["experience", "education", "project", "skill", "language", "interest"] as const;
+export const MAX_SUMMARY = 1500;
 
 const inList = (column: string, values: readonly string[]) =>
   sql.raw(`${column} IN (${values.map((v) => `'${v}'`).join(", ")})`);
@@ -41,9 +42,13 @@ export const users = pgTable(
     linkedinUrl: text("linkedin_url"),
     websiteUrl: text("website_url"),
     availability: text("availability"),
+    summary: text("summary"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("users_email_lower_uq").on(sql`lower(${t.email})`)],
+  (t) => [
+    uniqueIndex("users_email_lower_uq").on(sql`lower(${t.email})`),
+    check("users_summary_len_ck", sql`length(${t.summary}) <= ${sql.raw(String(MAX_SUMMARY))}`),
+  ],
 );
 
 export const sessions = pgTable(
