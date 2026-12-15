@@ -121,7 +121,7 @@ async function mainView() {
 
   const apps = h("div");
   apps.append(...(await applicationsList()));
-  app.replaceChildren(fill, h("button", { textContent: "Options", onclick: () => browser.runtime.openOptionsPage() }), status, cvStatus, result, unrecognizedBox, applyBox, apps);
+  app.replaceChildren(h("div", { className: "actions" }, fill, h("button", { textContent: "Options", onclick: () => browser.runtime.openOptionsPage() })), status, cvStatus, result, unrecognizedBox, applyBox, apps);
 }
 
 async function init() {

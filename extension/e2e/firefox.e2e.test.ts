@@ -106,7 +106,7 @@ describe("the extension loaded in Firefox", () => {
     const proposals = await driver.findElement(By.css(".proposals")).getText();
     expect(proposals).toContain("Propositions tirées du CV");
     expect(proposals).toContain("(actuel : Pierre)"); // the existing first name is not silently replaced
-    expect(proposals).toContain("Compétences");
+    expect(proposals.toLowerCase()).toContain("compétences"); // headings are upper-cased by the stylesheet
     expect(proposals).toContain("Anglais — B2");
     expect(await driver.findElement(By.css(".proposals textarea")).getAttribute("value")).toBe("Etudiant motive."); // summary proposal
     // nothing saved yet (R18): the entries lists are still empty

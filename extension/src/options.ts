@@ -5,6 +5,8 @@ const app = document.getElementById("app")!;
 type Profile = Record<string, string | null>;
 type Answer = { id: string; key: string; text: string };
 
+const card = (id: string, ...children: Node[]) => h("section", { className: "card", id }, ...children);
+
 function loginView(message = "") {
   const email = h("input", { type: "email", required: true, autocomplete: "email" });
   const password = h("input", { type: "password", required: true, minLength: 8, autocomplete: "current-password" });
@@ -23,14 +25,14 @@ function loginView(message = "") {
         : "API injoignable : la pile Docker est-elle lancée ?";
     }
   };
-  app.replaceChildren(
+  app.replaceChildren(h("section", { className: "card narrow" },
     h("h2", { textContent: "Connexion" }),
     h("label", { textContent: "Email" }), email,
     h("label", { textContent: "Mot de passe (8 caractères minimum)" }), password,
     h("button", { className: "primary", textContent: "Se connecter", onclick: () => submit("/auth/login") }),
     h("button", { textContent: "Créer un compte", onclick: () => submit("/auth/register") }),
     msg,
-  );
+  ));
 }
 
 function profileView(profile: Profile) {
@@ -88,13 +90,15 @@ async function render(notice = "") {
       onclick: async () => { try { await api("/auth/logout", "POST"); } finally { await clearToken(); await render(); } },
     });
     const profileData = await api<Profile>("/profile");
+    // One card per section; the ids are the targets of the navigation in the header.
     app.replaceChildren(
       ...(notice ? [h("div", { className: "msg ok", textContent: notice })] : []),
-      ...profileView(profileData),
-      ...(await cvView(profileData, render)),
-      h("h2", { textContent: "Listes du CV" }),
-      ...(await Promise.all(KINDS.map(entriesView))),
-      ...(await answersView()), h("h2", { textContent: "Compte" }), logout);
+      card("profil", ...profileView(profileData)),
+      card("cv", ...(await cvView(profileData, render))),
+      card("listes", h("h2", { textContent: "Listes du CV" }), ...(await Promise.all(KINDS.map(entriesView)))),
+      card("reponses", ...(await answersView())),
+      card("compte", h("h2", { textContent: "Compte" }), logout),
+    );
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return loginView("Session expirée, reconnectez-vous.");
     app.replaceChildren(h("div", { className: "msg err", textContent: "API injoignable : lancez `docker compose up -d`." }));
