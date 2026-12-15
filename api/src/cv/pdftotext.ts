@@ -11,9 +11,16 @@ const MAX_OUTPUT = 2 * 1024 * 1024;
  * command line. A PDF that poppler cannot read gives InvalidPdfError (R18b); a scan with no text
  * layer gives an empty string.
  */
-export function pdfToText(pdf: Buffer): Promise<string> {
+export type TextOrder = "content" | "reading";
+
+/**
+ * `content` (-raw) keeps the order in which the PDF draws its text: on two-column CVs the columns stay apart.
+ * `reading` is poppler's own layout guess: better on odd PDFs, but it interleaves the columns of a sidebar CV.
+ */
+export function pdfToText(pdf: Buffer, order: TextOrder = "content"): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn("pdftotext", ["-enc", "UTF-8", "-q", "-", "-"], { stdio: ["pipe", "pipe", "ignore"] });
+    const args = ["-enc", "UTF-8", "-q", ...(order === "content" ? ["-raw"] : []), "-", "-"];
+    const child = spawn("pdftotext", args, { stdio: ["pipe", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
     let size = 0;
     let settled = false;

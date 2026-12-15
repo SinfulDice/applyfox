@@ -110,7 +110,7 @@ describe("R18 / R18b extraction", () => {
     const r = await upload(u.token, await makePdf(CV_LINES));
     const s = r.body.suggestions;
     expect(s.profile).toMatchObject({
-      firstName: "Jean", lastName: "DUPONT", email: "jean.dupont@example.com", phone: "06 12 34 56 78",
+      firstName: "Jean", lastName: "Dupont", email: "jean.dupont@example.com", phone: "06 12 34 56 78",
       linkedinUrl: "https://linkedin.com/in/jean-dupont", websiteUrl: "https://github.com/jdupont",
     });
     expect(s.experiences).toHaveLength(2);
@@ -125,10 +125,11 @@ describe("R18 / R18b extraction", () => {
   });
   it("test_R18_name_phone_and_links_variants", () => {
     const s = extractFromText("DUPONT Jean\nContact\n+33 (0)6 12 34 56 78\nhttps://www.linkedin.com/in/jean-dupont/\nhttps://github.com/jdupont/repo\nmarie@x.fr");
-    expect(s.profile).toMatchObject({ firstName: "Jean", lastName: "DUPONT", phone: "+33 (0)6 12 34 56 78", email: "marie@x.fr" });
+    expect(s.profile).toMatchObject({ firstName: "Jean", lastName: "Dupont", phone: "+33 (0)6 12 34 56 78", email: "marie@x.fr" });
     expect(s.profile.linkedinUrl).toBe("https://www.linkedin.com/in/jean-dupont");
     expect(s.profile.websiteUrl).toBe("https://github.com/jdupont");
-    expect(extractFromText("JEAN DUPONT\n").profile).toMatchObject({ firstName: "Jean", lastName: "DUPONT" });
+    expect(extractFromText("JEAN DUPONT\n").profile).toMatchObject({ firstName: "Jean", lastName: "Dupont" });
+    expect(extractFromText("MARIE-CLAIRE LE GALL\n").profile).toMatchObject({ firstName: "Marie-Claire", lastName: "Le Gall" });
     expect(extractFromText("Développeur web\nJean Dupont\n").profile.lastName).toBe("Dupont"); // job title line is skipped
   });
   it("test_R18_date_first_layout_and_year_inside_a_sentence", () => {
@@ -146,6 +147,48 @@ describe("R18 / R18b extraction", () => {
     expect(before.experiences[0].description).toBe("- Tâche 1");
     const after = extractFromText("Expérience\n2020 - 2022\nDev A — Acme\nCréation d'une API\n2018 - 2020\nDev B\nFoo\nRefonte\n");
     expect(after.experiences.map((e) => [e.title, e.organization, e.description])).toEqual([["Dev A", "Acme", "Création d'une API"], ["Dev B", "Foo", "Refonte"]]);
+  });
+  it("test_R18_title_line_then_type_company_and_date_line_with_periods_and_remarks", () => {
+    // Layout seen on a real two-column CV: "Title" / "Type — Company | period" / bullets.
+    const s = extractFromText([
+      "Expériences professionnelles",
+      "Employé polyvalent", "Job étudiant — Magasin A, Ville | Depuis septembre 2026 (en cours)",
+      "Employé de rayon", "CDD — Magasin B, Ville | 2026, 3 mois",
+      "Support informatique", "Stage de découverte — Ministère X, Paris | 2025, 2 semaines",
+      "• Installation de postes", "• Assistance aux utilisateurs",
+      "Projets", "Un projet", "Projet personnel | 2026",
+      "Formation", "Bachelor Informatique", "École Y, Bordeaux | 2024 – 2027 (entrée en 3e année)",
+      "Bac général — Mathématiques", "Lycée Z, Ville | 2021 – 2024",
+    ].join("\n"));
+    expect(s.experiences.map((e) => [e.title, e.organization, e.startDate, e.endDate])).toEqual([
+      ["Employé polyvalent", "Job étudiant — Magasin A, Ville", "septembre 2026", "en cours"],
+      ["Employé de rayon", "CDD — Magasin B, Ville", "2026, 3 mois", null],
+      ["Support informatique", "Stage de découverte — Ministère X, Paris", "2025, 2 semaines", null],
+    ]);
+    expect(s.experiences[2].description).toBe("- Installation de postes\n- Assistance aux utilisateurs");
+    expect(s.educations.map((e) => [e.title, e.organization, e.startDate, e.endDate, e.description])).toEqual([
+      ["Bachelor Informatique", "École Y, Bordeaux", "2024", "2027", "entrée en 3e année"],
+      ["Bac général — Mathématiques", "Lycée Z, Ville", "2021", "2024", null],
+    ]);
+  });
+  it("test_R18_two_column_cv_keeps_the_sidebar_out_of_the_experiences", async () => {
+    // Sidebar (skills) is drawn first, then the main column: content order keeps them apart, reading order mixes them.
+    const pdf = await new Promise<Buffer>((resolve) => {
+      const doc = new PDFDocument({ size: "A4", margin: 40 });
+      const chunks: Buffer[] = [];
+      doc.on("data", (c: Buffer) => chunks.push(c));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      const col = (x: number, lines: string[]) => lines.forEach((l, i) => doc.text(l, x, 100 + i * 22, { lineBreak: false }));
+      doc.fontSize(11).text("Jean DUPONT", 40, 40);
+      col(40, ["COMPÉTENCES", "Langages", "Python, Go", "Front-end", "React", "Bases de données", "MySQL"]);
+      col(230, ["EXPÉRIENCES PROFESSIONNELLES", "Développeur", "Stage — Acme, Lyon | 2025, 3 mois", "Technicien", "CDD — Foo, Paris | 2024, 2 mois", "FORMATION", "Licence Info", "Univ X, Lyon | 2021 – 2024"]);
+      doc.end();
+    });
+    const u = await signup();
+    const s = (await upload(u.token, pdf)).body.suggestions;
+    expect(s.experiences.map((e: any) => e.title)).toEqual(["Développeur", "Technicien"]);
+    expect(s.educations.map((e: any) => e.title)).toEqual(["Licence Info"]);
+    expect(s.experiences[0]).toMatchObject({ organization: "Stage — Acme, Lyon", startDate: "2025, 3 mois" });
   });
   it("test_R18_education_without_dates_gives_one_entry_per_line", () => {
     const s = extractFromText("Études\nMaster Informatique, Université Paris\nBaccalauréat scientifique, Lycée Hugo\n");

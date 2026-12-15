@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
-import { extractFromText } from "../cv/extract.js";
+import { extractFromText, type Suggestion } from "../cv/extract.js";
 import { generateCv } from "../cv/generate.js";
 import { InvalidPdfError, pdfToText } from "../cv/pdftotext.js";
 import type { Db } from "../db/client.js";
@@ -45,9 +45,14 @@ export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
     if (!Buffer.isBuffer(pdf) || pdf.subarray(0, 5).toString("latin1") !== "%PDF-") {
       return reply.code(400).send({ error: "invalid_pdf" });
     }
-    let text: string;
+    let suggestions: Suggestion;
     try {
-      text = await pdfToText(pdf);
+      suggestions = extractFromText(await pdfToText(pdf, "content"));
+      // Content order is the best guess; if it finds no experience or education, poppler's own reading order may.
+      if (!suggestions.experiences.length && !suggestions.educations.length) {
+        const alt = extractFromText(await pdfToText(pdf, "reading"));
+        if (alt.experiences.length || alt.educations.length) suggestions = alt;
+      }
     } catch (e) {
       if (e instanceof InvalidPdfError) return reply.code(400).send({ error: "invalid_pdf" });
       throw e;
@@ -57,7 +62,7 @@ export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
       .values({ userId: req.userId, filename, mimeType: "application/pdf", data: pdf })
       .onConflictDoUpdate({ target: cvs.userId, set: { filename, mimeType: "application/pdf", data: pdf, createdAt: new Date() } });
     const [cv] = await db.select(cvMeta).from(cvs).where(eq(cvs.userId, req.userId));
-    return { cv, suggestions: extractFromText(text) };
+    return { cv, suggestions };
   });
 
   app.get("/cv", async (req, reply) => {

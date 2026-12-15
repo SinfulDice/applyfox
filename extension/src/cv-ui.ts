@@ -40,11 +40,13 @@ function suggestionsPanel(s: Suggestions, profile: Profile, onSaved: (msg: strin
     const value = s.profile[key];
     if (!value) continue;
     const current = profile[key];
+    const same = (a: string, b: string) => a.replace(/[\s.-]/g, "").toLowerCase() === b.replace(/[\s.-]/g, "").toLowerCase();
+    if (current && same(current, value)) continue; // already in the profile (maybe formatted differently)
     // Never pre-tick a value that would replace something the user already entered.
-    const box = h("input", { type: "checkbox", checked: !current || current === value });
+    const box = h("input", { type: "checkbox", checked: !current });
     const input = h("input", { value });
     fields.push({ key, box, input });
-    root.append(h("label", { className: "check" }, box, `${label}${current && current !== value ? ` (actuel : ${current})` : ""}`), input);
+    root.append(h("label", { className: "check" }, box, `${label}${current ? ` (actuel : ${current})` : ""}`), input);
   }
 
   const entries: { kind: EntryKind; box: HTMLInputElement; get: () => EntrySuggestion }[] = [];
