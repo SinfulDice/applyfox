@@ -15,7 +15,8 @@ const profileBody = z.object({
   linkedinUrl: text,
   websiteUrl: text,
   availability: text,
-  summary: z.string().trim().max(MAX_SUMMARY).nullable().optional().transform((v) => v || null),
+  summary: z.string().trim().max(MAX_SUMMARY).nullable().optional().transform((v) => (v === undefined ? undefined : v || null)), // absent = unchanged
+  aiEnabled: z.boolean().optional(), // R43: the user switches the AI on or off
 }).strict();
 
 const idParam = z.object({ id: z.string().uuid() });
@@ -29,7 +30,7 @@ const mappingBody = z.object({
 const profileColumns = {
   id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName, phone: users.phone,
   city: users.city, jobTitle: users.jobTitle, linkedinUrl: users.linkedinUrl, websiteUrl: users.websiteUrl,
-  availability: users.availability, summary: users.summary,
+  availability: users.availability, summary: users.summary, aiEnabled: users.aiEnabled,
 };
 
 export const profileRoutes = (db: Db): FastifyPluginAsync => async (app) => {

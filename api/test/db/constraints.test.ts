@@ -119,6 +119,19 @@ describe("R10 constraints", () => {
     expect((await db.query("SELECT count(*)::int AS n FROM application_cvs WHERE application_id = $1", [applicationId])).rows[0].n).toBe(0);
   });
 
+  it("test_R10_ai_usage_one_row_per_user_and_day_not_negative_cascade_and_ai_is_off_by_default", async () => {
+    const u = await user();
+    expect((await db.query("SELECT ai_enabled FROM users WHERE id = $1", [u])).rows[0].ai_enabled).toBe(false);
+    const ins = "INSERT INTO ai_usage(user_id, day, calls) VALUES ($1, $2, $3)";
+    expect(await failure(db, ins, [u, "2026-12-15", -1])).toMatchObject({ code: "23514", constraint: "ai_usage_calls_ck" });
+    expect(await failure(db, ins, ["00000000-0000-0000-0000-000000000000", "2026-12-15", 1])).toMatchObject({ code: "23503", constraint: "ai_usage_user_fk" });
+    expect(await failure(db, ins, [u, "2026-12-15", 1])).toBeNull();
+    expect(await failure(db, ins, [u, "2026-12-15", 1])).toMatchObject({ code: "23505", constraint: "ai_usage_user_day_uq" });
+    expect(await failure(db, ins, [u, "2026-12-16", 1])).toBeNull();
+    await db.query("DELETE FROM users WHERE id = $1", [u]);
+    expect((await db.query("SELECT count(*)::int AS n FROM ai_usage WHERE user_id = $1", [u])).rows[0].n).toBe(0);
+  });
+
   it("test_R10_foreign_key_rejects_unknown_parent", async () => {
     const err = await failure(db, "INSERT INTO companies(user_id, name) VALUES (gen_random_uuid(), 'Ghost')");
     expect(err).toMatchObject({ code: "23503", constraint: "companies_user_fk" });

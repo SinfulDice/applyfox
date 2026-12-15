@@ -3,9 +3,12 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
 import { extractFromText, type Suggestion } from "../cv/extract.js";
 import { generateCv } from "../cv/generate.js";
-import { buildFullCv, buildTailoredCv, type RenderCv } from "../cv/service.js";
+import { buildFullCv, buildTailoredCv, httpError, type RenderCv } from "../cv/service.js";
 import { tailor } from "../cv/tailor.js";
 import { InvalidPdfError, pdfToText } from "../cv/pdftotext.js";
+import type { AiClient } from "../ai/client.js";
+import { AiRefusal, useAi, type AiReason } from "../ai/service.js";
+import { analyzeCv, scoreEntries, summaryWarnings, writeSummary } from "../ai/tasks.js";
 import type { Db } from "../db/client.js";
 import { ENTRY_KINDS, MAX_CV_BYTES, cvEntries, cvs, users } from "../db/schema.js";
 
@@ -26,6 +29,12 @@ const idParam = z.object({ id: z.string().uuid() });
 export const selectionBody = z.object({
   entryIds: z.array(z.string().uuid()).max(200),
   jobTitle: z.string().trim().max(80).nullable().optional(),
+  summary: z.string().trim().max(600).nullable().optional(), // R42: the summary the user validated for this CV
+}).strict();
+const summaryBody = z.object({
+  title: z.string().trim().max(300).default(""),
+  text: z.string().max(20_000),
+  entryIds: z.array(z.string().uuid()).max(200),
 }).strict();
 const tailorBody = z.object({
   title: z.string().trim().max(300).default(""),
@@ -42,7 +51,7 @@ const attachment = (reply: FastifyReply, filename: string, pdf: Buffer) => {
     .send(pdf);
 };
 
-export const cvRoutes = (db: Db, render: RenderCv = generateCv): FastifyPluginAsync => async (app) => {
+export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, aiLimit: number): FastifyPluginAsync => async (app) => {
   // The raw PDF is the request body. The limit is enforced by Fastify before the body is kept (413).
   app.addContentTypeParser("application/pdf", { parseAs: "buffer", bodyLimit: MAX_CV_BYTES }, (_req, body, done) => done(null, body));
 
@@ -107,7 +116,41 @@ export const cvRoutes = (db: Db, render: RenderCv = generateCv): FastifyPluginAs
     const offer = tailorBody.parse(req.body);
     const entries = await db.select().from(cvEntries).where(eq(cvEntries.userId, req.userId)).orderBy(asc(cvEntries.position));
     const [profile] = await db.select({ jobTitle: users.jobTitle }).from(users).where(eq(users.id, req.userId));
-    return { ...tailor(entries, offer), profileJobTitle: profile.jobTitle };
+    const offerForAi = { title: [...(offer.titles ?? []), offer.title].filter(Boolean).join(" | "), text: offer.text };
+    // R41: the AI scores each entry when it can; whatever goes wrong, the keyword proposal is the answer (R44).
+    let aiScores: Awaited<ReturnType<typeof scoreEntries>> | undefined;
+    let aiNote: AiReason | undefined;
+    if (entries.length) {
+      try {
+        aiScores = await useAi(db, ai, req.userId, aiLimit, (c) => scoreEntries(c.complete, entries, offerForAi));
+      } catch (e) {
+        if (!(e instanceof AiRefusal)) throw e;
+        aiNote = e.reason;
+      }
+    }
+    return { ...tailor(entries, offer, aiScores), profileJobTitle: profile.jobTitle, source: aiScores ? "ai" : "keywords", ...(aiNote ? { aiNote } : {}) };
+  });
+
+  // R42: a "Profil" text written by the AI from the CV facts only; the user edits it before it is used.
+  app.post("/cv/tailor/summary", async (req) => {
+    const { title, text, entryIds } = summaryBody.parse(req.body);
+    if (new Set(entryIds).size !== entryIds.length) throw httpError(400, "duplicate ids");
+    const rows = entryIds.length ? await db.select().from(cvEntries).where(and(eq(cvEntries.userId, req.userId), inArray(cvEntries.id, entryIds))) : [];
+    if (rows.length !== entryIds.length) throw httpError(404, "unknown entry");
+    const [profile] = await db.select({ summary: users.summary }).from(users).where(eq(users.id, req.userId));
+    const facts = { summary: profile.summary, entries: rows };
+    const summary = await useAi(db, ai, req.userId, aiLimit, (c) => writeSummary(c.complete, { title, text }, facts));
+    const allowed = [profile.summary, ...rows.flatMap((r) => [r.title, r.organization, r.description]), title, text].filter(Boolean).join(" ");
+    return { summary, warnings: summaryWarnings(summary, allowed) };
+  });
+
+  // R47: proposals from the whole text of the stored CV, read by the AI. Never automatic: the user asks for it.
+  app.post("/cv/analyze-ai", async (req, reply) => {
+    const [cv] = await db.select({ data: cvs.data }).from(cvs).where(eq(cvs.userId, req.userId));
+    if (!cv) return reply.code(404).send({ error: "not_found" });
+    const text = await pdfToText(cv.data, "content").catch((e) => { if (e instanceof InvalidPdfError) throw httpError(400, "invalid pdf"); throw e; });
+    const suggestions = await useAi(db, ai, req.userId, aiLimit, (c) => analyzeCv(c.complete, text));
+    return { suggestions, source: "ai" };
   });
 
   // R38: the PDF of the selection the user validated.

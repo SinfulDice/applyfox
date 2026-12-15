@@ -8,7 +8,9 @@ export interface TailorEntry {
   organization: string | null;
   description: string | null;
 }
-export interface TailorItem { id: string; kind: EntryKind; title: string; score: number; matched: string[]; kept: boolean }
+export interface TailorItem { id: string; kind: EntryKind; title: string; score: number; matched: string[]; reason?: string; kept: boolean }
+/** R41: a score from the AI for an entry id; it replaces the keyword score. */
+export type AiScores = Map<string, { score: number; reason: string }>;
 export interface TailorProposal { jobTitle: string; lowMatch: boolean; items: TailorItem[] }
 
 export const MAX_PROJECTS = 3;
@@ -79,19 +81,20 @@ export function cleanTitle(title: string): string {
 
 const ORDER: string[] = ["experience", "project", "education", "skill", "language", "interest"];
 
-export function tailor(entries: TailorEntry[], offer: { title: string; text: string; titles?: string[] }): TailorProposal {
+export function tailor(entries: TailorEntry[], offer: { title: string; text: string; titles?: string[] }, ai?: AiScores): TailorProposal {
   const offerWords = wordsOf(`${offer.title} ${offer.text}`);
   const scored = entries.map((e, index) => {
     const matched = [...wordsOf([e.title, e.organization, e.description].filter(Boolean).join(" "))].filter((w) => offerWords.has(w)).sort();
-    return { index, e, matched };
+    const fromAi = ai?.get(e.id);
+    return { index, e, matched: fromAi ? [] : matched, score: fromAi ? fromAi.score : matched.length, reason: fromAi?.reason };
   });
   const items: TailorItem[] = [];
   for (const kind of ORDER) {
     let list = scored.filter((x) => x.e.kind === kind);
     // Projects and skills: best score first, ties keep the user's order. Everything else keeps the user's order.
-    if (kind === "project" || kind === "skill") list = [...list].sort((a, b) => b.matched.length - a.matched.length || a.index - b.index);
+    if (kind === "project" || kind === "skill") list = [...list].sort((a, b) => b.score - a.score || a.index - b.index);
     list.forEach((x, rank) =>
-      items.push({ id: x.e.id, kind, title: x.e.title, score: x.matched.length, matched: x.matched, kept: kind !== "project" || rank < MAX_PROJECTS }));
+      items.push({ id: x.e.id, kind, title: x.e.title, score: x.score, matched: x.matched, ...(x.reason !== undefined ? { reason: x.reason } : {}), kept: kind !== "project" || rank < MAX_PROJECTS }));
   }
   return { jobTitle: pickTitle([...(offer.titles ?? []), offer.title]), lowMatch: !items.some((i) => i.score >= 2), items };
 }

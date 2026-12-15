@@ -5,7 +5,7 @@ import { cvEntries, users } from "../db/schema.js";
 import { generateCv, type CvEntry, type CvProfile } from "./generate.js";
 
 export type RenderCv = (profile: CvProfile, entries: CvEntry[]) => Promise<Buffer>;
-export interface Selection { entryIds: string[]; jobTitle?: string | null }
+export interface Selection { entryIds: string[]; jobTitle?: string | null; summary?: string | null }
 export interface BuiltCv { pdf: Buffer; filename: string }
 
 export const httpError = (statusCode: number, message: string) => Object.assign(new Error(message), { statusCode });
@@ -48,7 +48,8 @@ export async function buildTailoredCv(db: Db, userId: string, selection: Selecti
   const byId = new Map(rows.map((r) => [r.id, r]));
   const title = selection.jobTitle?.trim();
   return {
-    pdf: await render({ ...profile, jobTitle: title || profile.jobTitle }, ids.map((id) => byId.get(id)!)),
+    // The title and the summary chosen for this offer replace the profile ones on this CV only (R37, R42).
+    pdf: await render({ ...profile, jobTitle: title || profile.jobTitle, summary: selection.summary?.trim() || profile.summary }, ids.map((id) => byId.get(id)!)),
     filename: filenameFor(profile, "-adapte"),
   };
 }

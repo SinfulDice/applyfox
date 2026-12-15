@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -44,6 +46,7 @@ export const users = pgTable(
     websiteUrl: text("website_url"),
     availability: text("availability"),
     summary: text("summary"),
+    aiEnabled: boolean("ai_enabled").notNull().default(false), // R43: the user must switch the AI on
     createdAt: createdAt(),
   },
   (t) => [
@@ -236,5 +239,21 @@ export const applicationCvs = pgTable(
     unique("application_cvs_application_uq").on(t.applicationId),
     check("application_cvs_mime_type_ck", sql`${t.mimeType} = 'application/pdf'`),
     check("application_cvs_size_ck", sql`octet_length(${t.data}) <= ${sql.raw(String(MAX_CV_BYTES))}`),
+  ],
+);
+
+// R43: AI calls per user and per UTC day (the daily limit is enforced with this counter).
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: id(),
+    userId: userId(),
+    day: date("day", { mode: "string" }).notNull(),
+    calls: integer("calls").notNull().default(0),
+  },
+  (t) => [
+    foreignKey({ name: "ai_usage_user_fk", columns: [t.userId], foreignColumns: [users.id] }).onDelete("cascade"),
+    unique("ai_usage_user_day_uq").on(t.userId, t.day),
+    check("ai_usage_calls_ck", sql`${t.calls} >= 0`),
   ],
 );
