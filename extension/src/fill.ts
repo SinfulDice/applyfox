@@ -125,3 +125,52 @@ export function runFill(doc: Document, data: FillData, filledNodes: Map<string, 
   }
   return report;
 }
+
+// ---- R24: attach the current CV to the page's file field ----
+
+const CV_HINT = /\bcv\b|curriculum|resume/;
+const OTHER_DOCUMENT = /lettre|cover|motivation|portfolio|photo|diplome|attestation/;
+
+const acceptsPdf = (el: HTMLInputElement) => {
+  const tokens = (el.getAttribute("accept") ?? "").toLowerCase().split(",").map((t) => t.trim()).filter(Boolean);
+  return tokens.length === 0 || tokens.some((t) => ["application/pdf", ".pdf", "application/*", "*/*"].includes(t));
+};
+
+/** Short text of a wrapper that holds this file field only (custom drop zones: "Déposez votre CV ici"). */
+const wrapperText = (el: HTMLInputElement) => {
+  const parent = el.parentElement;
+  const text = parent?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  return parent && parent.querySelectorAll('input[type="file"]').length === 1 && text.length <= 150 ? text : "";
+};
+/** Text that says what a file field is for: label, attributes, wrapper. */
+const hintOf = (el: HTMLInputElement) => norm([labelOf(el), el.name, el.id, el.getAttribute("aria-label"), wrapperText(el)].filter(Boolean).join(" "));
+
+/**
+ * The file field meant for the CV: a PDF-compatible, empty field whose label/name/id/surroundings talk about a CV,
+ * or the only such field if nothing says it is for another document (cover letter, photo...).
+ * File fields are often hidden behind a styled button, so visibility is not required.
+ */
+export function findCvField(doc: Document): { input: HTMLInputElement; label: string } | null {
+  const candidates = Array.from(doc.querySelectorAll<HTMLInputElement>('input[type="file"]')).filter(
+    (el) => !el.disabled && acceptsPdf(el) && (el.files?.length ?? 0) === 0,
+  );
+  const withHint = candidates.map((input) => ({ input, hint: hintOf(input) }));
+  const pick =
+    withHint.find((c) => CV_HINT.test(c.hint) && !OTHER_DOCUMENT.test(c.hint)) ??
+    (withHint.length === 1 && !OTHER_DOCUMENT.test(withHint[0].hint) ? withHint[0] : undefined);
+  if (!pick) return null;
+  return { input: pick.input, label: labelOf(pick.input) || pick.input.name || pick.input.id || "CV" };
+}
+
+/** Puts `file` in the page's CV field with DataTransfer and fires input/change. Never submits anything (R26). */
+export function attachCv(doc: Document, file: File): { attached: boolean; label?: string } {
+  const field = findCvField(doc);
+  if (!field) return { attached: false };
+  const transfer = new (doc.defaultView as Window & typeof globalThis).DataTransfer();
+  transfer.items.add(file);
+  field.input.files = transfer.files;
+  field.input.dispatchEvent(new Event("input", { bubbles: true }));
+  field.input.dispatchEvent(new Event("change", { bubbles: true }));
+  if (field.input.offsetParent !== null) mark(field.input, GREEN);
+  return { attached: true, label: field.label };
+}

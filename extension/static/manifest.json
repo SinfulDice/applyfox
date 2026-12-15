@@ -18,7 +18,7 @@
     "default_icon": { "48": "icons/icon-48.png", "96": "icons/icon-96.png" }
   },
   "options_ui": { "page": "options.html", "open_in_tab": true },
-  "permissions": ["storage", "scripting", "activeTab"],
+  "permissions": ["storage", "scripting", "activeTab", "downloads"],
   "host_permissions": ["http://127.0.0.1:3000/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"]
 }

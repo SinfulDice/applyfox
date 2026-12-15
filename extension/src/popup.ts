@@ -1,4 +1,4 @@
-import { ApiError, STATUS_LABELS, type ProfileKey, api, getToken, h, PROFILE_FIELDS } from "./api.js";
+import { ApiError, STATUS_LABELS, type ProfileKey, api, fetchCvFile, getToken, h, PROFILE_FIELDS } from "./api.js";
 import type { FillData, FillReport } from "./fill.js";
 
 const app = document.getElementById("app")!;
@@ -27,6 +27,7 @@ async function mainView() {
   const unrecognizedBox = h("div");
   const applyBox = h("div");
   const status = h("div", { className: "msg" });
+  const cvStatus = h("div", { className: "msg" });
   const setStatus = (text: string, cls = "") => { status.className = `msg ${cls}`; status.textContent = text; };
   let data: FillData;
 
@@ -48,12 +49,25 @@ async function mainView() {
         const report = await sendToTab<FillReport>({ type: "fill", data });
         setStatus(`${report.filled.length} remplis, ${report.unrecognized.length} à compléter`, report.unrecognized.length ? "warn" : "ok"); // R22
         showUnrecognized(report);
+        await attachCurrentCv().catch(() => { cvStatus.className = "msg warn"; cvStatus.textContent = "Le CV n'a pas pu être joint."; });
         showApply();
       } catch (e) {
         setStatus(e instanceof ApiError ? "Erreur de l'API." : "Impossible d'accéder à la page.", "err");
       }
     },
   });
+
+  // R24: if the page has a CV file field, attach the current CV to it.
+  async function attachCurrentCv() {
+    cvStatus.className = "msg"; cvStatus.textContent = "";
+    const field = await sendToTab<{ found: boolean; label?: string }>({ type: "cvField" });
+    if (!field.found) return;
+    const cv = await fetchCvFile();
+    if (!cv) { cvStatus.className = "msg warn"; cvStatus.textContent = "Champ CV détecté, mais aucun CV enregistré (voir les options)."; return; }
+    const res = await sendToTab<{ attached: boolean; label?: string }>({ type: "attachCv", name: cv.name, bytes: cv.bytes });
+    cvStatus.className = res.attached ? "msg ok" : "msg warn";
+    cvStatus.textContent = res.attached ? `CV « ${cv.name} » joint au champ « ${res.label} ».` : "Champ fichier non reconnu comme CV.";
+  }
 
   // R25: pick the profile data for an unrecognised field; the choice is saved for this domain.
   function showUnrecognized(report: FillReport) {
@@ -107,7 +121,7 @@ async function mainView() {
 
   const apps = h("div");
   apps.append(...(await applicationsList()));
-  app.replaceChildren(fill, h("button", { textContent: "Options", onclick: () => browser.runtime.openOptionsPage() }), status, result, unrecognizedBox, applyBox, apps);
+  app.replaceChildren(fill, h("button", { textContent: "Options", onclick: () => browser.runtime.openOptionsPage() }), status, cvStatus, result, unrecognizedBox, applyBox, apps);
 }
 
 async function init() {

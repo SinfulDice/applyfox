@@ -1,8 +1,10 @@
-import { GREEN, runFill, setValue, type FillData } from "./fill.js";
+import { GREEN, attachCv, findCvField, runFill, setValue, type FillData } from "./fill.js";
 
 type Msg =
   | { type: "fill"; data: FillData }
   | { type: "fillOne"; selector: string; value: string; key: string }
+  | { type: "cvField" }
+  | { type: "attachCv"; name: string; bytes: ArrayBuffer }
   | { type: "pageInfo" }
   | { type: "collect" };
 
@@ -25,6 +27,13 @@ if (!window.__applyfoxLoaded) {
       const ok = !!el && setValue(el, msg.value);
       if (ok && el) { el.style.outline = `2px solid ${GREEN}`; filledNodes.set(msg.selector, el); keys.set(msg.selector, msg.key); }
       return Promise.resolve({ ok });
+    }
+    if (msg.type === "cvField") {
+      const field = findCvField(document); // R24: only looks, nothing is attached yet
+      return Promise.resolve({ found: !!field, label: field?.label });
+    }
+    if (msg.type === "attachCv") {
+      return Promise.resolve(attachCv(document, new File([msg.bytes], msg.name, { type: "application/pdf" })));
     }
     if (msg.type === "pageInfo") {
       const og = document.querySelector<HTMLMetaElement>('meta[property="og:site_name"]')?.content;

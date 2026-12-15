@@ -1,7 +1,9 @@
-import { resolve } from "node:path";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { By, until, type WebDriver } from "selenium-webdriver";
-import { API, EXT_UUID, bundle, deleteUsers, openExtensionPage, servePage, startFirefox } from "./helpers.js";
+import { API, EXT_UUID, bundle, deleteUsers, makePdf, openExtensionPage, servePage, startFirefox } from "./helpers.js";
 
 let driver: WebDriver;
 const suffix = `@e2e-${Date.now()}.test`;
@@ -43,6 +45,25 @@ describe("fill logic in a real Firefox, on a React form", () => {
   }, 60_000);
 });
 
+describe("CV attached to a file field in a real Firefox", () => {
+  it("test_R24_cv_is_attached_with_datatransfer_and_the_page_sees_the_change", async () => {
+    const page = await servePage(
+      `<!doctype html><html lang="fr"><body><form><label for="l">Lettre de motivation</label><input type="file" id="l">
+       <label for="c">Votre CV</label><input type="file" id="c" accept=".pdf"></form>
+       <script>window.changes = 0; document.getElementById("c").addEventListener("change", () => window.changes++);</script></body></html>`, "");
+    try {
+      await driver.get(page.url);
+      await driver.executeScript(await bundle("src/fill.ts", "AF"));
+      const res = await driver.executeScript<{ attached: boolean; label: string }>(
+        `return AF.attachCv(document, new File(["%PDF-1.4 test"], "mon-cv.pdf", { type: "application/pdf" }));`);
+      expect(res).toEqual({ attached: true, label: "Votre CV" });
+      expect(await driver.executeScript(`const f = document.getElementById("c").files; return f.length + ":" + f[0].name + ":" + f[0].size;`)).toBe("1:mon-cv.pdf:13");
+      expect(await driver.executeScript(`return document.getElementById("l").files.length`)).toBe(0);
+      expect(await driver.executeScript("return window.changes")).toBe(1);
+    } finally { await page.close(); }
+  }, 60_000);
+});
+
 describe("the extension loaded in Firefox", () => {
   it("test_R14_R15_R32_options_page_register_profile_and_answers", async () => {
     // @ts-expect-error installAddon exists on the Firefox driver
@@ -69,5 +90,34 @@ describe("the extension loaded in Firefox", () => {
     await driver.wait(until.elementLocated(By.xpath("//h2[text()='Profil']")), 10_000);
     const value = await driver.findElement(By.xpath("//label[text()='Prénom']/following-sibling::input[1]")).getAttribute("value");
     expect(value).toBe("Pierre");
+  }, 90_000);
+  it("test_R17_R18_R16_R19_import_cv_validate_proposals_then_generate", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "applyfox-e2e-"));
+    const file = join(dir, "cv-test.pdf");
+    writeFileSync(file, makePdf([
+      "Jean DUPONT", "jean.dupont@example.com", "06 12 34 56 78", "EXPERIENCE PROFESSIONNELLE",
+      "Developpeur web - Acme SAS", "Sept 2022 - Aout 2024", "- Creation d'une API", "FORMATION",
+      "2020 - 2022 | Master Informatique, Universite de Lyon", "COMPETENCES", "TypeScript",
+    ]));
+    await driver.findElement(By.css("input[type=file]")).sendKeys(file);
+    await driver.findElement(By.xpath("//button[text()='Importer un CV (PDF)']")).click();
+    await driver.wait(until.elementLocated(By.css(".proposals")), 15_000);
+    const proposals = await driver.findElement(By.css(".proposals")).getText();
+    expect(proposals).toContain("Propositions tirées du CV");
+    expect(proposals).toContain("(actuel : Pierre)"); // the existing first name is not silently replaced
+    // nothing saved yet (R18): the entries lists are still empty
+    expect(await driver.findElement(By.xpath("//h2[text()='Expériences']/following-sibling::ul[1]")).getText()).toBe("Aucune entrée.");
+
+    await driver.findElement(By.xpath("//button[text()='Enregistrer la sélection']")).click();
+    await driver.wait(until.elementLocated(By.xpath("//div[starts-with(text(), 'Enregistré')]")), 10_000);
+    await driver.wait(until.elementLocated(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]")), 10_000);
+    await driver.findElement(By.xpath("//li[contains(., 'Master Informatique')]"));
+    expect(await driver.findElement(By.xpath("//label[text()='Prénom']/following-sibling::input[1]")).getAttribute("value")).toBe("Pierre");
+    expect(await driver.findElement(By.xpath("//label[text()='Nom']/following-sibling::input[1]")).getAttribute("value")).toBe("DUPONT");
+    await driver.findElement(By.xpath("//span[contains(., 'CV courant : cv-test.pdf')]"));
+
+    await driver.findElement(By.xpath("//button[text()='Générer et définir comme CV courant']")).click();
+    await driver.wait(until.elementLocated(By.xpath("//div[text()='CV généré et défini comme CV courant.']")), 15_000);
+    await driver.findElement(By.xpath("//span[contains(., 'CV courant : cv-pierre-dupont.pdf')]"));
   }, 90_000);
 });

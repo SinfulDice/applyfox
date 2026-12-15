@@ -29,4 +29,6 @@ Le sujet est dans `consignes/sujet.md`. Il prime sur les règles du hub. En cas 
 ## Pièges connus
 - e2e : geckodriver télécharge son binaire dans `/tmp` au premier lancement ; les pages `moz-extension://` s'ouvrent via le contexte chrome (`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS`).
 - Le script `docker/db-init/` ne tourne qu'à la création du volume : changer `API_DB_PASSWORD` demande `docker compose down -v`.
+- Tests API hors Docker : `pdftotext` requis (`sudo apt install poppler-utils`) ; `pdftotext` ne rend pas les lignes vides, l'extraction (`api/src/cv/extract.ts`) n'en dépend pas.
+- Le téléchargement de PDF passe par `browser.downloads` (permission `downloads`) : pas de `.click()` dans `src/` (test R26).
 - Ne pas lire `.env` ; les tests le chargent eux-mêmes. 

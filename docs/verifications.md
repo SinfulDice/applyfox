@@ -18,6 +18,9 @@ Prérequis : un utilisateur, une entreprise, une offre et une candidature existe
 | 1 candidature par (user, offre) | deuxième `INSERT INTO applications(user_id,job_offer_id) VALUES (<u>,<offre>);` | `23505` | `applications_user_offer_uq` |
 | CV : PDF seulement | `INSERT INTO cvs(user_id,filename,mime_type,data) VALUES (<u>,'a.png','image/png','\x00');` | `23514` | `cvs_mime_type_ck` |
 | CV : ≤ 5 Mo | même requête avec `application/pdf` et `decode(repeat('00',5242881),'hex')` | `23514` | `cvs_size_ck` |
+| Expérience/formation : type fermé | `INSERT INTO cv_entries(user_id,kind,position,title) VALUES (<u>,'hobby',0,'x');` | `23514` | `cv_entries_kind_ck` |
+| Expérience/formation : intitulé non vide | même requête avec `kind='experience'` et `title='  '` | `23514` | `cv_entries_title_not_blank_ck` |
+| Expérience/formation : position ≥ 0 | même requête avec `position=-1` | `23514` | `cv_entries_position_ck` |
 | Clé étrangère | `INSERT INTO companies(user_id,name) VALUES (gen_random_uuid(),'Ghost');` | `23503 violates foreign key constraint` | `companies_user_fk` |
 | `ON DELETE RESTRICT` | `DELETE FROM companies WHERE id=<entreprise avec offre>;` | `23503 … is still referenced from table "job_offers"` | `job_offers_company_fk` |
 | Réponse vide (sert R29) | `INSERT INTO application_answers(application_id,field_key,value) VALUES (<a>,'k','  ');` | `23514` | `application_answers_value_not_blank_ck` |
@@ -53,6 +56,19 @@ companies|0   job_offers|0   applications|0   application_answers|0
 ```
 Pourquoi ça marche : la réponse vide n'est pas refusée par Zod mais par le `CHECK application_answers_value_not_blank_ck`, donc **après** les écritures de l'entreprise, de l'offre, de la candidature et des 11 premières réponses. `db.transaction` (`api/src/routes/applications.ts`) annule tout. Voir `docs/explications/transactions.md`.
 
+## R16–R19, R24 — CV : import, extraction, expériences/formations, génération
+`cd api && npm test` : `api/test/cv.test.ts` (`test_R16_…` à `test_R19_…`, vrais PDF générés puis lus par `pdftotext`, appels HTTP sur la base). Prérequis hors Docker : `pdftotext` (`sudo apt install poppler-utils`) ; dans la pile Docker, poppler est installé par `api/Dockerfile`.
+À la main, avec un jeton (`TOKEN` issu de `POST /auth/login`) et un PDF `cv.pdf` :
+```bash
+curl -s -X PUT "localhost:3000/cv?filename=cv.pdf" -H "authorization: Bearer $TOKEN" -H 'content-type: application/pdf' --data-binary @cv.pdf   # R17 + R18 : {cv, suggestions}
+curl -s localhost:3000/entries -H "authorization: Bearer $TOKEN"                 # rien n'est enregistré tant que l'utilisateur n'a pas validé (R18)
+curl -s localhost:3000/cv/generate -H "authorization: Bearer $TOKEN" -o genere.pdf   # R19 : télécharge
+curl -i -X PUT localhost:3000/cv -H "authorization: Bearer $TOKEN" -H 'content-type: application/pdf' --data-binary 'pas un pdf'   # 400 invalid_pdf, l'ancien CV reste (R18b)
+```
+Dans la base : `SELECT filename, octet_length(data) FROM cvs;` (une seule ligne par utilisateur, R17) et `SELECT kind, position, title FROM cv_entries ORDER BY kind, position;` (R16).
+Limite connue : l'extraction par règles (R18) lit bien les CV simples en texte avec des titres de section classiques ; sur des colonnes mélangées ou un scan, les propositions sont partielles ou vides (R18b), d'où la validation obligatoire. Le modèle PDF de R19 n'utilise que les polices standard (Latin-1) : un emoji ou un caractère hors Latin-1 n'apparaît pas.
+Côté extension : `test_R24_…` (`npm test`, jsdom) et `test_R24_cv_is_attached_with_datatransfer_…` (`npm run e2e`, vrai Firefox : `DataTransfer` réel, événement `change` reçu par la page). `test_R17_R18_R16_R19_…` (e2e) déroule la page d'options : import d'un PDF, propositions affichées sans rien enregistrer, le prénom existant n'est pas remplacé par défaut, validation, listes remplies, génération et CV courant.
+
 ## Extension — contrôles manuels (Pierre-Antoine)
 Pile lancée, `cd extension && npm run run` (ouvre Firefox avec l'extension). Compte créé dans les options.
 1. R34 : icône renard + formulaire coché visible dans la barre et la page des modules.
@@ -60,7 +76,9 @@ Pile lancée, `cd extension && npm run run` (ouvre Firefox avec l'extension). Co
 3. R27 : au premier usage sur un site, Firefox demande l'accès à ce site ; refuser → rien n'est rempli.
 4. R25 : choisir une donnée pour un champ orange ; relancer « Remplir » : il est rempli.
 5. R26 : le formulaire n'est jamais envoyé.
-6. R28/R30/R31 : « J'ai postulé » enregistre ; un second clic → « Déjà enregistrée » ; changer un statut dans la liste.
+6. R24 : sur un formulaire avec un champ « CV », « Remplir » joint le CV courant (message vert « CV … joint ») ; sans CV enregistré, message orange. Le fichier n'est pas envoyé : le formulaire n'est jamais soumis.
+7. R17–R19 (page d'options) : importer un PDF, corriger/décocher les propositions, enregistrer ; réordonner (↑ ↓), modifier, supprimer une expérience ; « Générer un CV (PDF) » ouvre le sélecteur d'enregistrement ; vérifier la mise en page de la section CV.
+8. R28/R30/R31 : « J'ai postulé » enregistre ; un second clic → « Déjà enregistrée » ; changer un statut dans la liste.
 Automatisé : `cd extension && npm test` (jsdom), `npm run lint` (`web-ext lint`, R32) et `npm run e2e` (vrai Firefox headless piloté par geckodriver, pile Docker lancée) :
 - `test_R23_…` : sur une page React, l'état React suit les valeurs remplies et survit à un re-rendu ; bordures vertes/orange (R22) ; aucun `submit` (R26).
 - `test_R14_R15_R32_…` : l'extension chargée dans Firefox ; page d'options : création de compte, profil enregistré, réponse type ajoutée, session retrouvée après rechargement (jeton dans `browser.storage.local`).

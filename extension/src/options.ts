@@ -1,4 +1,5 @@
 import { ApiError, api, clearToken, getToken, h, PROFILE_FIELDS, setToken } from "./api.js";
+import { cvView, entriesView } from "./cv-ui.js";
 
 const app = document.getElementById("app")!;
 type Profile = Record<string, string | null>;
@@ -32,8 +33,7 @@ function loginView(message = "") {
   );
 }
 
-async function profileView() {
-  const profile = await api<Profile>("/profile");
+function profileView(profile: Profile) {
   const inputs = new Map<string, HTMLInputElement>();
   const msg = h("div", { className: "msg" });
   const form = PROFILE_FIELDS.flatMap(([key, label]) => {
@@ -75,14 +75,22 @@ async function answersView() {
   return [h("h2", { textContent: "Réponses types" }), list, h("div", { className: "row" }, key, text), add, msg];
 }
 
-async function render() {
+// `notice` is shown at the top after a save that reloads the page (CV proposals, generation).
+async function render(notice = "") {
   if (!(await getToken())) return loginView();
   try {
     const logout = h("button", {
       textContent: "Se déconnecter",
       onclick: async () => { try { await api("/auth/logout", "POST"); } finally { await clearToken(); await render(); } },
     });
-    app.replaceChildren(...(await profileView()), ...(await answersView()), h("h2", { textContent: "Compte" }), logout);
+    const profileData = await api<Profile>("/profile");
+    app.replaceChildren(
+      ...(notice ? [h("div", { className: "msg ok", textContent: notice })] : []),
+      ...profileView(profileData),
+      ...(await cvView(profileData, render)),
+      ...(await entriesView("experience", "Expériences", "Ajouter une expérience")),
+      ...(await entriesView("education", "Formations", "Ajouter une formation")),
+      ...(await answersView()), h("h2", { textContent: "Compte" }), logout);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) return loginView("Session expirée, reconnectez-vous.");
     app.replaceChildren(h("div", { className: "msg err", textContent: "API injoignable : lancez `docker compose up -d`." }));

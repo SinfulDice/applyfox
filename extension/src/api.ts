@@ -11,16 +11,51 @@ export const getToken = async () => ((await browser.storage.local.get("token")).
 export const setToken = (token: string) => browser.storage.local.set({ token });
 export const clearToken = () => browser.storage.local.remove("token");
 
-export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+/** fetch with the session token. Throws ApiError on any non-2xx answer (a 401 also forgets the token). */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getToken();
   const res = await fetch(API_URL + path, {
-    method,
-    headers: { ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+    ...init,
+    headers: { ...(init.headers as Record<string, string>), ...(token ? { authorization: `Bearer ${token}` } : {}) },
   });
   if (res.status === 401 && token && !path.startsWith("/auth/")) await clearToken();
   if (!res.ok) throw new ApiError(res.status);
+  return res;
+}
+
+export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const res = await apiFetch(path, {
+    method,
+    headers: body ? { "content-type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+// ---- CV (R17-R19) ----
+export interface CvMeta { filename: string; size: number; updatedAt: string }
+export interface EntrySuggestion { title: string; organization: string | null; startDate: string | null; endDate: string | null; description: string | null }
+export interface Suggestions {
+  profile: Partial<Record<ProfileKey, string>>;
+  experiences: EntrySuggestion[];
+  educations: EntrySuggestion[];
+}
+export type EntryKind = "experience" | "education";
+export interface Entry extends EntrySuggestion { id: string; kind: EntryKind; position: number }
+
+export const uploadCv = async (file: File): Promise<{ cv: CvMeta; suggestions: Suggestions }> =>
+  (await apiFetch(`/cv?filename=${encodeURIComponent(file.name)}`, { method: "PUT", headers: { "content-type": "application/pdf" }, body: file })).json();
+
+/** The current CV as bytes, or null if there is none yet. */
+export async function fetchCvFile(): Promise<{ name: string; bytes: ArrayBuffer } | null> {
+  try {
+    const res = await apiFetch("/cv/file");
+    const name = decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "cv.pdf");
+    return { name, bytes: await res.arrayBuffer() };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
 }
 
 export const PROFILE_FIELDS = [

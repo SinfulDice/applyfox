@@ -15,12 +15,13 @@ Le rôle `api_user` est créé **à la première création du volume** seulement
 
 ## Tests
 ```bash
-cd api && npm ci && npm test      # contraintes, droits d'api_user, API
+cd api && npm ci && npm test      # contraintes, droits d'api_user, API, CV (R16–R19)
+# hors Docker, les tests de CV lancent `pdftotext` : sudo apt install poppler-utils
 ./scripts/check-deploy.sh         # Compose, persistance, secrets (R1, R2, R5)
 ```
 
 ## L'API
-Lancée par `docker compose up -d` sur `http://127.0.0.1:3000` (`/health`).
+Lancée par `docker compose up -d` sur `http://127.0.0.1:3000` (`/health`). Elle lit les CV importés avec `pdftotext` (poppler, installé dans l'image) : voir [CV : import et génération](docs/explications/cv-import-et-generation.md).
 
 ## L'extension
 ```bash

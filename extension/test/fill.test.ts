@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { runFill, type FillData } from "../src/fill.js";
+import { attachCv, findCvField, runFill, type FillData } from "../src/fill.js";
 
 const data: FillData = {
   profile: { firstName: "Pierre", lastName: "Dupont", email: "p@d.fr", phone: "0600000000", city: "Lyon", linkedinUrl: "https://linkedin.com/in/p" },
@@ -77,6 +77,68 @@ describe("R23 React/Vue compatibility", () => {
     runFill(document, data);
     expect(instanceSetter).not.toHaveBeenCalled();
     expect(events).toEqual(["input", "change"]);
+  });
+});
+
+describe("R24 attach the CV to the file field", () => {
+  const cv = new File(["%PDF-1.4"], "cv.pdf", { type: "application/pdf" });
+  // jsdom has no DataTransfer and a read-only `files`: a minimal stand-in records what the code does.
+  beforeEach(() => {
+    class FakeTransfer { list: File[] = []; items = { add: (f: File) => { this.list.push(f); } }; get files() { return this.list; } }
+    (window as unknown as { DataTransfer: unknown }).DataTransfer = FakeTransfer;
+  });
+  const fileInputs = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+  const prepare = () => fileInputs().forEach((i) => Object.defineProperty(i, "files", { configurable: true, writable: true, value: [] }));
+  const filesOf = (i: HTMLInputElement) => i.files as unknown as File[];
+
+  it("test_R24_cv_goes_to_the_cv_field_not_the_cover_letter_and_change_is_fired", () => {
+    page(`<label for="l">Lettre de motivation</label><input type="file" id="l">
+          <label for="c">Votre CV</label><input type="file" id="c" accept=".pdf">`);
+    prepare();
+    const changed = vi.fn();
+    $("#c").addEventListener("change", changed);
+    expect(attachCv(document, cv)).toEqual({ attached: true, label: "Votre CV" });
+    expect(filesOf($("#c"))).toEqual([cv]);
+    expect(filesOf($("#l"))).toEqual([]);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+  it("test_R24_cv_hint_can_come_from_the_name_or_the_wrapper_text_of_a_hidden_input", () => {
+    page(`<input type="file" name="resume_upload" style="display:none">`);
+    prepare();
+    expect(attachCv(document, cv).attached).toBe(true);
+    page(`<div>Déposez votre CV ici <input type="file" style="display:none"></div><input type="file" name="photo">`);
+    prepare();
+    expect(findCvField(document)?.input.closest("div")).not.toBeNull();
+    expect(attachCv(document, cv).attached).toBe(true);
+    expect(filesOf(fileInputs()[1])).toEqual([]);
+  });
+  it("test_R24_a_single_unlabelled_file_field_is_used_but_a_cover_letter_field_never", () => {
+    page(`<input type="file" id="a">`);
+    prepare();
+    expect(attachCv(document, cv).attached).toBe(true);
+    page(`<label for="a">Cover letter</label><input type="file" id="a">`);
+    prepare();
+    expect(attachCv(document, cv)).toEqual({ attached: false });
+    expect(filesOf($("#a"))).toEqual([]);
+  });
+  it("test_R24_two_unlabelled_file_fields_are_ambiguous_nothing_is_attached", () => {
+    page(`<input type="file" id="a"><input type="file" id="b">`);
+    prepare();
+    expect(attachCv(document, cv).attached).toBe(false);
+  });
+  it("test_R24_field_that_refuses_pdf_or_already_has_a_file_is_left_alone", () => {
+    page(`<label for="a">CV</label><input type="file" id="a" accept=".doc,.docx">`);
+    prepare();
+    expect(attachCv(document, cv).attached).toBe(false);
+    page(`<label for="a">CV</label><input type="file" id="a">`);
+    prepare();
+    Object.defineProperty($("#a"), "files", { configurable: true, writable: true, value: [new File(["x"], "mine.pdf")] });
+    expect(attachCv(document, cv).attached).toBe(false);
+    expect(filesOf($("#a"))[0].name).toBe("mine.pdf");
+  });
+  it("test_R24_no_file_field_on_the_page", () => {
+    page(`<input name="prenom">`);
+    expect(findCvField(document)).toBeNull();
   });
 });
 
