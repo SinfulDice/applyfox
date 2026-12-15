@@ -104,6 +104,21 @@ describe("R10 constraints", () => {
     expect(await failure(db, upd, [u, 1500])).toBeNull();
   });
 
+  it("test_R10_application_cvs_pdf_only_5MB_one_per_application_and_cascade", async () => {
+    const u = await user();
+    const { applicationId } = await application(u);
+    const ins = "INSERT INTO application_cvs(application_id, filename, mime_type, data) VALUES ($1, 'cv.pdf', $2, $3)";
+    expect(await failure(db, ins, [applicationId, "image/png", "\\x00"])).toMatchObject({ code: "23514", constraint: "application_cvs_mime_type_ck" });
+    const tooBig = Buffer.alloc(5 * 1024 * 1024 + 1);
+    expect(await failure(db, ins, [applicationId, "application/pdf", tooBig])).toMatchObject({ code: "23514", constraint: "application_cvs_size_ck" });
+    expect(await failure(db, "INSERT INTO application_cvs(application_id, filename, mime_type, data) VALUES (gen_random_uuid(), 'cv.pdf', 'application/pdf', '\\x00')"))
+      .toMatchObject({ code: "23503", constraint: "application_cvs_application_fk" });
+    expect(await failure(db, ins, [applicationId, "application/pdf", "\\x00"])).toBeNull();
+    expect(await failure(db, ins, [applicationId, "application/pdf", "\\x00"])).toMatchObject({ code: "23505", constraint: "application_cvs_application_uq" });
+    await db.query("DELETE FROM applications WHERE id = $1", [applicationId]);
+    expect((await db.query("SELECT count(*)::int AS n FROM application_cvs WHERE application_id = $1", [applicationId])).rows[0].n).toBe(0);
+  });
+
   it("test_R10_foreign_key_rejects_unknown_parent", async () => {
     const err = await failure(db, "INSERT INTO companies(user_id, name) VALUES (gen_random_uuid(), 'Ghost')");
     expect(err).toMatchObject({ code: "23503", constraint: "companies_user_fk" });

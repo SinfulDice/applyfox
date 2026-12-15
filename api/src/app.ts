@@ -6,6 +6,7 @@ import { hashToken } from "./auth.js";
 import type { Db } from "./db/client.js";
 import { sessions } from "./db/schema.js";
 import { applicationRoutes } from "./routes/applications.js";
+import type { RenderCv } from "./cv/service.js";
 import { authRoutes } from "./routes/auth.js";
 import { cvRoutes } from "./routes/cv.js";
 import { profileRoutes } from "./routes/profile.js";
@@ -19,7 +20,7 @@ declare module "fastify" {
 
 const PUBLIC_ROUTES = new Set(["POST /auth/register", "POST /auth/login", "GET /health"]);
 
-export function buildApp(db: Db) {
+export function buildApp(db: Db, options: { renderCv?: RenderCv } = {}) {
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
   // The extension runs on moz-extension:// origins; the bearer token (not cookies) protects the API.
   app.register(cors, { origin: true, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
@@ -47,6 +48,7 @@ export function buildApp(db: Db) {
     if (code === "23505") return reply.code(409).send({ error: "conflict" });
     if (code === "23514" || code === "23503") return reply.code(400).send({ error: "constraint_violation" });
     const status = (err as { statusCode?: number }).statusCode;
+    if (status === 404) return reply.code(404).send({ error: "not_found" });
     if (status && status < 500) return reply.code(status).send({ error: "bad_request" });
     app.log.error(err);
     return reply.code(500).send({ error: "internal_error" });
@@ -55,7 +57,7 @@ export function buildApp(db: Db) {
   app.get("/health", async () => ({ ok: true }));
   app.register(authRoutes(db));
   app.register(profileRoutes(db));
-  app.register(cvRoutes(db));
-  app.register(applicationRoutes(db));
+  app.register(cvRoutes(db, options.renderCv));
+  app.register(applicationRoutes(db, options.renderCv));
   return app;
 }

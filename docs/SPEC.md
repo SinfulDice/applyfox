@@ -49,6 +49,14 @@ Postuler presque en un clic : l'extension Firefox remplit le formulaire de candi
 - **R18b** Un PDF sans texte (scan) ou sans section reconnue donne des propositions vides, sans erreur : l'utilisateur saisit à la main (R16). Un fichier qui n'est pas un PDF lisible est refusé (`400`) et l'ancien CV est conservé.
 - **R19** L'utilisateur génère un CV PDF à partir de son profil et des listes de R16 (modèle fixe à deux colonnes, `pdfkit`, sans IA) : en-tête avec nom, titre et contacts ; colonne principale : profil, expériences, projets, formation ; colonne latérale : compétences, langues, centres d'intérêt. Une section vide n'est pas affichée. Le CV tient sur une page quand c'est possible (tailles réduites jusqu'à 76 %). Il peut être téléchargé ou défini comme CV courant (il remplace alors l'ancien, R17). Sans prénom ni nom dans le profil, la génération est refusée (`400`).
 
+### CV adapté à l'offre (sans IA)
+- **R35** Sur une page d'offre, le bouton « Adapter mon CV » de la popup lit le titre (premier `h1`, sinon le titre de la page) et le texte visible de la page (20 000 caractères maximum) et les envoie à l'API. Le texte de l'offre n'est jamais stocké. Comme pour « Remplir », l'accès au site est demandé (R27).
+- **R36** `POST /cv/tailor` compare les mots de l'offre à ceux de chaque entrée du CV (intitulé, structure, description ; pour une compétence : catégorie et liste). Les mots sont mis en minuscules, sans accents, le « s » final est ignoré, 3 lettres minimum (sauf `ia`, `ai`, `ui`, `ux`, `go`, et les mots avec `#` ou `+` comme `c#`, `c++`), hors mots vides français et anglais et mots génériques d'offre (« poste », « équipe », « mission »…). Le score d'une entrée est le nombre de mots distincts de l'offre qu'elle contient. La route n'écrit rien en base et renvoie la proposition : ordre, entrées retenues ou retirées, mots trouvés, titre proposé.
+- **R37** Sélection et ordre : les expériences, formations, langues et centres d'intérêt sont toujours tous gardés, dans leur ordre ; les projets sont limités aux 3 meilleurs scores, les plus pertinents d'abord (égalité : ordre d'origine) ; les catégories de compétences sont triées par score décroissant (égalité : ordre d'origine), aucune n'est retirée. Le titre sous le nom est préinscrit avec l'intitulé de l'offre nettoyé (marques « H/F » ou « F/H » retirées, texte après « - », « – » ou « | » retiré, 80 caractères maximum), modifiable ; s'il est vide, le titre du profil est utilisé.
+- **R38** La popup montre ce qui est retenu, retiré et mis en avant, avec les mots trouvés ; l'utilisateur peut décocher des entrées et corriger le titre. Rien n'est généré avant son clic. `POST /cv/tailored` génère le PDF à partir de la sélection validée (ids dans l'ordre choisi) ; un id qui n'appartient pas à l'utilisateur donne `404` et rien n'est généré.
+- **R39** Le CV adapté est joint au champ fichier de la page (R24) à la place du CV courant, pour cette page seulement : le CV courant n'est pas modifié. Un fichier que l'utilisateur a lui-même choisi dans le champ n'est jamais remplacé. Il peut aussi être téléchargé.
+- **R40** « J'ai postulé » (R28) enregistre aussi le CV adapté envoyé, dans la table `application_cvs` (une ligne par candidature ; PDF seulement, 5 Mo maximum ; clé étrangère avec `ON DELETE CASCADE`), dans la même transaction que le reste : si une écriture échoue, plus rien n'est conservé. Le serveur régénère le PDF à partir de la sélection (le fichier n'est pas renvoyé par l'extension). `GET /applications/:id/cv` le renvoie ; `404` si la candidature n'est pas à l'utilisateur (R8) ou n'a pas de CV adapté. La popup indique, dans la liste des candidatures, celles qui ont un CV et permet de le télécharger.
+
 ### Remplissage
 - **R20** Sur une page de candidature HelloWork ou de l'ATS choisi, le bouton « Remplir » de la popup remplit les champs reconnus.
 - **R21** Un champ est reconnu par ses attributs `autocomplete`, `label`, `name`, `id`, puis `placeholder`. Une correspondance enregistrée pour ce domaine (R25) est prioritaire.
@@ -72,7 +80,7 @@ Postuler presque en un clic : l'extension Firefox remplit le formulaire de candi
 
 ## Plus tard
 - Sites carrières d'entreprises et autres ATS.
-- Adaptation du CV à l'offre par IA, puis lettre de motivation.
+- Adaptation du CV à l'offre par IA (réécriture du résumé, jamais des faits), puis lettre de motivation.
 - Statistiques des candidatures (taux de réponse, délais).
 - Version Chrome.
 - Ajout au portfolio.

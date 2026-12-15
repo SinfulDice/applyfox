@@ -24,6 +24,7 @@ export const EVENT_TYPES = ["applied", "status_changed"] as const;
 export const MAX_CV_BYTES = 5 * 1024 * 1024;
 export const ENTRY_KINDS = ["experience", "education", "project", "skill", "language", "interest"] as const;
 export const MAX_SUMMARY = 1500;
+export type EntryKind = (typeof ENTRY_KINDS)[number];
 
 const inList = (column: string, values: readonly string[]) =>
   sql.raw(`${column} IN (${values.map((v) => `'${v}'`).join(", ")})`);
@@ -216,5 +217,24 @@ export const cvEntries = pgTable(
     check("cv_entries_position_ck", sql`${t.position} >= 0`),
     check("cv_entries_title_not_blank_ck", sql`length(btrim(${t.title})) > 0`),
     index("cv_entries_user_kind_position_idx").on(t.userId, t.kind, t.position),
+  ],
+);
+
+// R40: the CV that was sent with an application (one per application), kept as it was generated.
+export const applicationCvs = pgTable(
+  "application_cvs",
+  {
+    id: id(),
+    applicationId: uuid("application_id").notNull(),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    data: bytea("data").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({ name: "application_cvs_application_fk", columns: [t.applicationId], foreignColumns: [applications.id] }).onDelete("cascade"),
+    unique("application_cvs_application_uq").on(t.applicationId),
+    check("application_cvs_mime_type_ck", sql`${t.mimeType} = 'application/pdf'`),
+    check("application_cvs_size_ck", sql`octet_length(${t.data}) <= ${sql.raw(String(MAX_CV_BYTES))}`),
   ],
 );

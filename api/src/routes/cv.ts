@@ -3,6 +3,8 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
 import { extractFromText, type Suggestion } from "../cv/extract.js";
 import { generateCv } from "../cv/generate.js";
+import { buildFullCv, buildTailoredCv, type RenderCv } from "../cv/service.js";
+import { tailor } from "../cv/tailor.js";
 import { InvalidPdfError, pdfToText } from "../cv/pdftotext.js";
 import type { Db } from "../db/client.js";
 import { ENTRY_KINDS, MAX_CV_BYTES, cvEntries, cvs, users } from "../db/schema.js";
@@ -21,6 +23,11 @@ const createBody = z.object({ kind: z.enum(ENTRY_KINDS), ...entryFields }).stric
 const importBody = z.object({ entries: z.array(createBody).min(1).max(60), replace: z.boolean().default(false) }).strict();
 const orderBody = z.object({ kind: z.enum(ENTRY_KINDS), ids: z.array(z.string().uuid()).max(200) }).strict();
 const idParam = z.object({ id: z.string().uuid() });
+export const selectionBody = z.object({
+  entryIds: z.array(z.string().uuid()).max(200),
+  jobTitle: z.string().trim().max(80).nullable().optional(),
+}).strict();
+const tailorBody = z.object({ title: z.string().trim().max(300).default(""), text: z.string().max(20_000) }).strict();
 const uploadQuery = z.object({ filename: z.string().trim().min(1).max(255).default("cv.pdf") });
 
 const attachment = (reply: FastifyReply, filename: string, pdf: Buffer) => {
@@ -31,7 +38,7 @@ const attachment = (reply: FastifyReply, filename: string, pdf: Buffer) => {
     .send(pdf);
 };
 
-export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
+export const cvRoutes = (db: Db, render: RenderCv = generateCv): FastifyPluginAsync => async (app) => {
   // The raw PDF is the request body. The limit is enforced by Fastify before the body is kept (413).
   app.addContentTypeParser("application/pdf", { parseAs: "buffer", bodyLimit: MAX_CV_BYTES }, (_req, body, done) => done(null, body));
 
@@ -76,26 +83,12 @@ export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
   });
 
   // R19: build a CV from profile + entries. GET downloads it; POST makes it the current CV.
-  const build = async (userId: string) => {
-    const [profile] = await db
-      .select({
-        firstName: users.firstName, lastName: users.lastName, email: users.email, phone: users.phone, city: users.city,
-        jobTitle: users.jobTitle, linkedinUrl: users.linkedinUrl, websiteUrl: users.websiteUrl, summary: users.summary,
-      })
-      .from(users)
-      .where(eq(users.id, userId));
-    if (!profile.firstName && !profile.lastName) return null;
-    const entries = await db.select().from(cvEntries).where(eq(cvEntries.userId, userId)).orderBy(asc(cvEntries.position));
-    const slug = [profile.firstName, profile.lastName].filter(Boolean).join("-").toLowerCase().normalize("NFD").replace(/[^a-z0-9-]+/g, "");
-    return { pdf: await generateCv(profile, entries), filename: `cv-${slug || "applyfox"}.pdf` };
-  };
-
   app.get("/cv/generate", async (req, reply) => {
-    const cv = await build(req.userId);
+    const cv = await buildFullCv(db, req.userId, render);
     return cv ? attachment(reply, cv.filename, cv.pdf) : reply.code(400).send({ error: "profile_incomplete" });
   });
   app.post("/cv/generate", async (req, reply) => {
-    const cv = await build(req.userId);
+    const cv = await buildFullCv(db, req.userId, render);
     if (!cv) return reply.code(400).send({ error: "profile_incomplete" });
     await db
       .insert(cvs)
@@ -103,6 +96,21 @@ export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
       .onConflictDoUpdate({ target: cvs.userId, set: { filename: cv.filename, mimeType: "application/pdf", data: cv.pdf, createdAt: new Date() } });
     const [row] = await db.select(cvMeta).from(cvs).where(eq(cvs.userId, req.userId));
     return reply.code(201).send(row);
+  });
+
+  // R36 + R37: what to keep, and in which order, for one job offer. Reads only: nothing is written, the offer text is not kept.
+  app.post("/cv/tailor", async (req) => {
+    const offer = tailorBody.parse(req.body);
+    const entries = await db.select().from(cvEntries).where(eq(cvEntries.userId, req.userId)).orderBy(asc(cvEntries.position));
+    const [profile] = await db.select({ jobTitle: users.jobTitle }).from(users).where(eq(users.id, req.userId));
+    return { ...tailor(entries, offer), profileJobTitle: profile.jobTitle };
+  });
+
+  // R38: the PDF of the selection the user validated.
+  app.post("/cv/tailored", async (req, reply) => {
+    const selection = selectionBody.parse(req.body);
+    const cv = await buildTailoredCv(db, req.userId, selection, render);
+    return cv ? attachment(reply, cv.filename, cv.pdf) : reply.code(400).send({ error: "profile_incomplete" });
   });
 
   // R16: ordered experiences and educations

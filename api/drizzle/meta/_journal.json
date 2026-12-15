@@ -22,6 +22,13 @@
       "when": 1797339307935,
       "tag": "0002_cv_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797342992451,
+      "tag": "0003_application_cvs",
+      "breakpoints": true
     }
   ]
 }
