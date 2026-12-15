@@ -158,6 +158,18 @@ function parseDateLine(line: string): DateLine | null {
 
 // ---------- entries ----------
 
+/** A bullet wrapped over several lines by the PDF ("... entraîné en" / "Python ...") is one bullet. */
+function mergeWrapped(lines: string[]): string[] {
+  const out: string[] = [];
+  for (const line of lines) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.startsWith("- ") && !line.startsWith("- ")) {
+      out[out.length - 1] = /[a-zà-ÿ]-$/i.test(last) ? last + line : `${last} ${line}`; // "contre-" + "mesures" = "contre-mesures"
+    } else out.push(line);
+  }
+  return out;
+}
+
 const BULLET = /^[-•·▪*–—►➢▶◦○●]\s*/u;
 const isBullet = (l: string) => BULLET.test(l);
 
@@ -266,10 +278,10 @@ function parseEntries(lines: string[], kind: "experience" | "education" | "proje
     if (d.start === null && d.desc.length === 0 && drafts.length > 1 && title.length > 100) continue; // stray paragraph
     out.push({
       title,
-      organization: organization && organization.length <= 200 ? organization : null,
+      organization: organization && organization.length <= 200 ? organization.replace(/ \| /g, " · ") : null,
       startDate: d.start,
       endDate: d.end,
-      description: d.notes.length || d.desc.length ? [...d.notes, ...d.desc].join("\n").slice(0, 2000) : null,
+      description: d.notes.length || d.desc.length ? [...d.notes, ...mergeWrapped(d.desc)].join("\n").slice(0, 2000) : null,
     });
     if (out.length >= MAX_ENTRIES) break;
   }

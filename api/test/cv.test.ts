@@ -2,6 +2,7 @@ import PDFDocument from "pdfkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { extractFromText } from "../src/cv/extract.js";
+import { displayName } from "../src/cv/generate.js";
 import { pdfToText } from "../src/cv/pdftotext.js";
 import { createDb } from "../src/db/client.js";
 import { apiUrl } from "./db/helpers.js";
@@ -211,9 +212,20 @@ describe("R18 / R18b extraction", () => {
     ]);
     expect(s.languages.map((e) => [e.title, e.description])).toEqual([["Anglais", "B2"], ["Allemand", "A1"], ["Espagnol", "courant"]]);
     expect(s.interests.map((e) => e.title)).toEqual(["Lecture", "Escalade", "Cinéma"]);
-    expect(s.projects.map((e) => [e.title, e.organization, e.startDate])).toEqual([["Application de météo", "Projet personnel", "2025"], ["Jeu de plateforme", "Projet d'école | 2 semaines", null]]);
+    expect(s.projects.map((e) => [e.title, e.organization, e.startDate])).toEqual([["Application de météo", "Projet personnel", "2025"], ["Jeu de plateforme", "Projet d'école · 2 semaines", null]]);
     expect(s.projects[0].description).toBe("démo : exemple.fr/meteo\n- API en Go\n- Interface React");
     expect(s.experiences.map((e) => e.title)).toEqual(["Vendeuse"]); // the soft-skills section is ignored, nothing leaks into it
+  });
+  it("test_R18_bullets_wrapped_by_the_pdf_are_joined_back_into_one_bullet", () => {
+    const s = extractFromText([
+      "Projets", "Mon projet", "Projet personnel | 2026",
+      "• Données enregistrées moi-même et petit réseau de neurones entraîné en", "Python (PyTorch) : 99,2 % de réussite",
+      "• Rapport sur les menaces IoT et contre-", "mesures (segmentation réseau)", "• Une puce courte",
+    ].join("\n"));
+    expect(s.projects[0].description).toBe([
+      "- Données enregistrées moi-même et petit réseau de neurones entraîné en Python (PyTorch) : 99,2 % de réussite",
+      "- Rapport sur les menaces IoT et contre-mesures (segmentation réseau)", "- Une puce courte",
+    ].join("\n"));
   });
   it("test_R18_skills_given_as_a_bullet_list_or_inline_pairs", () => {
     expect(extractFromText("Compétences\n• Python\n• Go\n• SQL").skills).toEqual([{ title: "Compétences", organization: null, startDate: null, endDate: null, description: "Python, Go, SQL" }]);
@@ -430,6 +442,19 @@ describe("R19 CV generation", () => {
     expect(s.languages.map((e) => [e.title, e.description])).toEqual([["Anglais", "B2"]]);
     expect(s.interests.map((e) => e.title)).toEqual(["Lecture", "Escalade"]);
     expect(s.experiences[0]).toMatchObject({ title: "Développeur", organization: "Acme" });
+  });
+  it("test_R19_names_are_shown_with_proper_capitals_whatever_was_typed", async () => {
+    expect(displayName("pierre-antoine", "SUT")).toBe("Pierre-Antoine Sut");
+    expect(displayName("PIERRE-ANTOINE", "sut")).toBe("Pierre-Antoine Sut");
+    expect(displayName("Jean", "de la Fontaine")).toBe("Jean de la Fontaine");
+    expect(displayName("Ronald", "McDonald")).toBe("Ronald McDonald"); // mixed case typed on purpose is kept
+    expect(displayName("Marie", "O'NEIL")).toBe("Marie O'Neil");
+    expect(displayName(null, "dupont")).toBe("Dupont");
+    const u = await signup();
+    await call("PUT", "/profile", u.token, { firstName: "pierre-antoine", lastName: "SUT" });
+    const text = await pdfToText((await call("GET", "/cv/generate", u.token)).raw);
+    expect(text).toContain("Pierre-Antoine Sut");
+    expect(text).not.toContain("SUT");
   });
   it("test_R19_post_makes_the_generated_pdf_the_current_cv_replacing_the_old_one", async () => {
     const u = await filledUser();

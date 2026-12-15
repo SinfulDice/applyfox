@@ -1,6 +1,17 @@
 // R19: fixed CV template drawn with pdfkit. No AI, no HTML engine.
 import PDFDocument from "pdfkit";
 
+const PARTICLES = new Set(["de", "du", "des", "la", "le", "van", "von", "der", "di", "da", "el", "al", "ben"]);
+/** "pierre-antoine" / "PIERRE-ANTOINE" / "SUT" -> "Pierre-Antoine" / "Sut". Mixed case such as "McDonald" is kept. */
+export function displayName(...parts: (string | null)[]): string {
+  const fix = (word: string, i: number) => {
+    if (/\p{Ll}\p{Lu}/u.test(word)) return word; // CamelCase: the user typed it on purpose
+    if (i > 0 && PARTICLES.has(word.toLowerCase())) return word.toLowerCase();
+    return word.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, sep: string, c: string) => sep + c.toUpperCase());
+  };
+  return parts.filter(Boolean).join(" ").split(/\s+/).map(fix).join(" ");
+}
+
 export interface CvProfile {
   firstName: string | null;
   lastName: string | null;
@@ -34,7 +45,7 @@ const BULLET = /^[-•·*]\s+/;
 /** One rendering pass. `k` scales every size, so the same CV can be shrunk to fit one page. */
 function render(profile: CvProfile, entries: CvEntry[], k: number): Promise<{ pdf: Buffer; pages: number }> {
   return new Promise((resolve, reject) => {
-    const name = [profile.firstName, profile.lastName].filter(Boolean).join(" ");
+    const name = displayName(profile.firstName, profile.lastName);
     const doc = new PDFDocument({ size: "A4", margin: MARGIN, bufferPages: true, info: { Title: `CV ${name}`, Author: name } });
     const chunks: Buffer[] = [];
     let pages = 1;
