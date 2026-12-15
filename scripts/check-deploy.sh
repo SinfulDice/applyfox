@@ -29,7 +29,7 @@ test_R5_secrets_are_not_in_the_repo() {
   [ -z "$(git ls-files .env)" ] || return 1
   git ls-files --error-unmatch .env.example >/dev/null 2>&1 || return 1
   # compose.yaml must reference variables only, never a literal password
-  ! grep -E 'PASSWORD[A-Z_]*:\s*[^$ ]' compose.yaml
+  ! grep -E 'PASSWORD[A-Z_]*:[[:space:]]+[^$[:space:]]' compose.yaml
 }
 
 run test_R1_compose_up_starts_db_and_runs_migrations
