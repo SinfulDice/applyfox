@@ -119,5 +119,15 @@ describe("the extension loaded in Firefox", () => {
     await driver.findElement(By.xpath("//button[text()='Générer et définir comme CV courant']")).click();
     await driver.wait(until.elementLocated(By.xpath("//div[text()='CV généré et défini comme CV courant.']")), 15_000);
     await driver.findElement(By.xpath("//span[contains(., 'CV courant : cv-pierre-dupont.pdf')]"));
+
+    // Re-importing the same CV offers to replace the entries, so nothing is duplicated.
+    await driver.findElement(By.css("input[type=file]")).sendKeys(file);
+    await driver.findElement(By.xpath("//button[text()='Remplacer le CV (PDF)']")).click();
+    await driver.wait(until.elementLocated(By.xpath("//label[contains(., 'Remplacer les expériences et formations existantes')]")), 15_000);
+    expect(await driver.findElement(By.xpath("//label[contains(., 'Remplacer les expériences')]/input")).isSelected()).toBe(true); // ticked by default
+    await driver.findElement(By.xpath("//button[text()='Enregistrer la sélection']")).click();
+    await driver.wait(until.elementLocated(By.xpath("//div[starts-with(text(), 'Enregistré')]")), 10_000);
+    await driver.wait(until.elementLocated(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]")), 10_000);
+    expect(await driver.findElements(By.xpath("//li[contains(., 'Developpeur web — Acme SAS')]"))).toHaveLength(1);
   }, 90_000);
 });

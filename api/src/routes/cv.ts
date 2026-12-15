@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
 import { extractFromText, type Suggestion } from "../cv/extract.js";
@@ -18,7 +18,7 @@ const entryFields = {
 };
 const entryBody = z.object(entryFields).strict();
 const createBody = z.object({ kind: z.enum(ENTRY_KINDS), ...entryFields }).strict();
-const importBody = z.object({ entries: z.array(createBody).min(1).max(60) }).strict();
+const importBody = z.object({ entries: z.array(createBody).min(1).max(60), replace: z.boolean().default(false) }).strict();
 const orderBody = z.object({ kind: z.enum(ENTRY_KINDS), ids: z.array(z.string().uuid()).max(200) }).strict();
 const idParam = z.object({ id: z.string().uuid() });
 const uploadQuery = z.object({ filename: z.string().trim().min(1).max(255).default("cv.pdf") });
@@ -124,9 +124,13 @@ export const cvRoutes = (db: Db): FastifyPluginAsync => async (app) => {
   });
 
   // Validated proposals from an imported CV (R18): all saved together or none.
+  // With `replace`, the user's existing entries of the kinds being imported are removed first (no duplicates).
   app.post("/entries/import", async (req, reply) => {
-    const { entries } = importBody.parse(req.body);
+    const { entries, replace } = importBody.parse(req.body);
     const created = await db.transaction(async (tx) => {
+      if (replace) {
+        await tx.delete(cvEntries).where(and(eq(cvEntries.userId, req.userId), inArray(cvEntries.kind, [...new Set(entries.map((e) => e.kind))])));
+      }
       const next = new Map<string, number>();
       const rows = [];
       for (const e of entries) {

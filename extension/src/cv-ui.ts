@@ -31,7 +31,7 @@ const describeError = (e: unknown) =>
 
 // ---------- R18: proposals the user validates ----------
 
-function suggestionsPanel(s: Suggestions, profile: Profile, onSaved: (msg: string) => void) {
+function suggestionsPanel(s: Suggestions, profile: Profile, existingEntries: number, onSaved: (msg: string) => void) {
   const msg = h("div", { className: "msg" });
   const root = h("div", { className: "proposals" }, h("h3", { textContent: "Propositions tirées du CV" }));
 
@@ -67,6 +67,11 @@ function suggestionsPanel(s: Suggestions, profile: Profile, onSaved: (msg: strin
     root.append(h("p", { textContent: "Aucune information reconnue (CV scanné ou sans sections classiques). Saisissez-les à la main ci-dessous." }));
     return root;
   }
+  // R18: re-importing a CV would duplicate every entry, so offer to replace the existing ones.
+  const replace = h("input", { type: "checkbox", checked: true });
+  if (entries.length && existingEntries > 0) {
+    root.append(h("label", { className: "check" }, replace, `Remplacer les expériences et formations existantes (${existingEntries} actuellement)`));
+  }
   root.append(
     h("p", { className: "hint", textContent: "Rien n'est enregistré tant que vous n'avez pas validé. Corrigez les champs ou décochez ce que vous ne voulez pas." }),
     h("button", {
@@ -76,7 +81,7 @@ function suggestionsPanel(s: Suggestions, profile: Profile, onSaved: (msg: strin
         const chosen = entries.filter((x) => x.box.checked).map((x) => ({ kind: x.kind, ...x.get() })).filter((x) => x.title.trim());
         try {
           if (chosenFields.length) await api("/profile", "PUT", Object.fromEntries(chosenFields.map((f) => [f.key, f.input.value.trim()])));
-          if (chosen.length) await api("/entries/import", "POST", { entries: chosen });
+          if (chosen.length) await api("/entries/import", "POST", { entries: chosen, replace: existingEntries > 0 && replace.checked });
           onSaved(`Enregistré : ${chosenFields.length} champ(s) du profil, ${chosen.length} entrée(s).`);
         } catch (e) { say(msg, describeError(e), "err"); }
       },
@@ -92,6 +97,7 @@ export async function cvView(profile: Profile, refresh: (msg?: string) => Promis
   const msg = h("div", { className: "msg" });
   const proposals = h("div");
   let cv: CvMeta | null = null;
+  const existingEntries = (await api<Entry[]>("/entries")).length;
   try { cv = await api<CvMeta>("/cv"); } catch (e) { if (!(e instanceof ApiError && e.status === 404)) throw e; }
 
   const current = cv
@@ -110,7 +116,7 @@ export async function cvView(profile: Profile, refresh: (msg?: string) => Promis
       try {
         const { suggestions } = await uploadCv(f);
         say(msg, "CV enregistré. Vérifiez les propositions ci-dessous.", "ok");
-        proposals.replaceChildren(suggestionsPanel(suggestions, profile, (m) => void refresh(m)));
+        proposals.replaceChildren(suggestionsPanel(suggestions, profile, existingEntries, (m) => void refresh(m)));
       } catch (e) { say(msg, describeError(e), "err"); }
     },
   });

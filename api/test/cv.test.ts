@@ -283,6 +283,33 @@ describe("R16 experiences and educations", () => {
     expect((await entryRows(u.id)).map((e) => e.title)).not.toContain("J1");
     expect((await call("POST", "/entries/import", u.token, { entries: [] })).status).toBe(400);
   });
+  it("test_R18_replace_removes_existing_entries_of_the_imported_kinds_only_and_restarts_positions", async () => {
+    const u = await signup();
+    await call("POST", "/entries/import", u.token, { entries: [entry({ title: "Old exp 1" }), entry({ title: "Old exp 2" }), entry({ kind: "education", title: "Old edu" })] });
+    const r = await call("POST", "/entries/import", u.token, { replace: true, entries: [entry({ title: "New exp" })] });
+    expect(r.status).toBe(201);
+    expect((await entryRows(u.id)).map((e) => `${e.kind}:${e.title}:${e.position}`)).toEqual(["education:Old edu:0", "experience:New exp:0"]);
+  });
+  it("test_R18_replace_is_atomic_a_refused_import_deletes_nothing", async () => {
+    const u = await signup();
+    await call("POST", "/entries/import", u.token, { entries: [entry({ title: "Keep me" })] });
+    const bad = await call("POST", "/entries/import", u.token, { replace: true, entries: [entry({ title: "New" }), entry({ title: " " })] });
+    expect(bad.status).toBe(400);
+    expect((await entryRows(u.id)).map((e) => e.title)).toEqual(["Keep me"]);
+  });
+  it("test_R18_replace_never_touches_another_users_entries", async () => {
+    const a = await signup();
+    const b = await signup();
+    await call("POST", "/entries", b.token, entry({ title: "B entry" }));
+    await call("POST", "/entries/import", a.token, { replace: true, entries: [entry({ title: "A entry" })] });
+    expect((await entryRows(b.id)).map((e) => e.title)).toEqual(["B entry"]);
+  });
+  it("test_R18_without_replace_validated_entries_are_appended", async () => {
+    const u = await signup();
+    await call("POST", "/entries/import", u.token, { entries: [entry({ title: "One" })] });
+    await call("POST", "/entries/import", u.token, { replace: false, entries: [entry({ title: "Two" })] });
+    expect((await entryRows(u.id)).map((e) => `${e.title}:${e.position}`)).toEqual(["One:0", "Two:1"]);
+  });
   it("test_R16_deleting_the_user_deletes_the_entries_and_the_cv", async () => {
     const u = await signup();
     await call("POST", "/entries", u.token, entry());
