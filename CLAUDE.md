@@ -21,9 +21,10 @@ Le sujet est dans `consignes/sujet.md`. Il prime sur les règles du hub. En cas 
 - Base : PostgreSQL dans Docker Compose (avec l'API). Rôle `api_user` sans droits DDL.
 
 ## Commandes
-- Lancer : à définir
-- Tests : à définir
-- Build : à définir
+- Lancer : `cp .env.example .env` puis `docker compose up -d --build`
+- Tests : `cd api && npm test` (base lancée) ; `./scripts/check-deploy.sh`
+- Build : `cd api && npx tsc -p .`
 
 ## Pièges connus
-- 
+- Le script `docker/db-init/` ne tourne qu'à la création du volume : changer `API_DB_PASSWORD` demande `docker compose down -v`.
+- Ne pas lire `.env` ; les tests le chargent eux-mêmes. 
