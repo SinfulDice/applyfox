@@ -4,19 +4,20 @@ Base de données prête (schéma, migrations, Compose, rôle `api_user`) ; pas e
 
 ## Reprise
 
-- 2026-12-15 : choix validés : API Node.js + TypeScript (Fastify, Drizzle, Zod), extension en TypeScript + esbuild, PostgreSQL et API dans Docker Compose. Cibles v1 : HelloWork + l'ATS le plus fréquent parmi les offres redirigées. CV : génération PDF depuis le profil et extraction du profil depuis un CV en v1.
-
-- 2026-12-15 : R2–R5, R10 vérifiés (`api/test/db`, `scripts/check-deploy.sh`) ; R11 dans [verifications.md](verifications.md). Tables au pluriel (`field_mappings`). La suppression d'un utilisateur cascade vers entreprises et offres malgré `RESTRICT` : gardé par un test.
+- 2026-12-15 : choix validés : API Node.js + TypeScript (Fastify, Drizzle, Zod), extension TypeScript + esbuild, PostgreSQL et API dans Docker Compose.
+- Fait : base, Compose (`db`, `migrate`, `api`), rôle `api_user`, API (R6–R9, R12–R15, R25, R28–R31), extension (R20–R23, R25–R27, R31–R34) avec popup et options. Tests : `api/` 40, `extension/` 13, `scripts/check-deploy.sh` 3 ; `web-ext lint` sans erreur. Preuves : [verifications.md](verifications.md).
+- Pas testé dans un vrai Firefox par Claude (pas de pilotage graphique) : voir « VALIDATIONS ».
+- Tables au pluriel (`field_mappings`). La suppression d'un utilisateur cascade vers entreprises et offres malgré `RESTRICT` : gardé par un test.
+- Réponse vide : refusée par le `CHECK` en base (pas par Zod) pour que R29 montre un vrai rollback.
 
 ## TODO
 
-- [ ] Choisir l'ATS cible en parcourant les offres HelloWork/Indeed qui redirigent vers un site externe.
-- [ ] API Fastify (R6–R9, R12–R13) : ajouter le service `api` au compose avec l'URL d'`api_user` (R1 complet).
-- [ ] Migration ultérieure : `experiences` / `educations` (R16).
+- [ ] Choisir l'ATS cible (v1 : fonctionne sur tout site après autorisation, mais HelloWork et l'ATS restent à tester à la main).
+- [ ] R24 (joindre le CV au champ fichier) et R17–R19 (import CV, extraction, génération PDF) : non faits ; R16 (expériences/formations) : non fait. Passent en « Plus tard » si le temps manque.
 
 ## VALIDATIONS
 
-- [ ] Icône de l'extension (renard + formulaire coché, SVG) : validation visuelle par Pierre-Antoine.
+- [ ] Icône de l'extension (renard + formulaire coché, SVG + PNG 48/96) : validation visuelle par Pierre-Antoine.
+- [ ] Contrôles manuels de l'extension dans Firefox : liste dans [verifications.md](verifications.md#extension--contrôles-manuels-pierre-antoine) (mise en page de la popup/options incluse).
 
 ## BUGS
-

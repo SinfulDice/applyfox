@@ -1,0 +1,17 @@
+body { font: 14px system-ui, sans-serif; margin: 0; color: #222; }
+header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #fff4e6; border-bottom: 2px solid #e8741a; }
+main { padding: 12px; }
+.popup { width: 360px; }
+.options main { max-width: 640px; margin: 0 auto; }
+h2 { font-size: 15px; margin: 16px 0 6px; }
+label { display: block; margin: 6px 0 2px; font-size: 12px; color: #555; }
+input, select { width: 100%; box-sizing: border-box; padding: 5px; }
+button { margin: 6px 6px 0 0; padding: 6px 10px; cursor: pointer; }
+button.primary { background: #e8741a; color: #fff; border: 0; border-radius: 4px; }
+.msg { margin: 6px 0; font-size: 13px; }
+.ok { color: #2e7d32; } .warn { color: #ef6c00; } .err { color: #c62828; }
+ul { padding-left: 0; list-style: none; margin: 0; }
+li { padding: 4px 0; border-bottom: 1px solid #eee; display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+li .title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li select { width: auto; }
+.row { display: flex; gap: 6px; } .row input { flex: 1; }

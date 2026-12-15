@@ -15,7 +15,20 @@ Le rôle `api_user` est créé **à la première création du volume** seulement
 
 ## Tests
 ```bash
-cd api && npm ci && npm test      # contraintes (R10) et droits d'api_user (R4)
+cd api && npm ci && npm test      # contraintes, droits d'api_user, API
 ./scripts/check-deploy.sh         # Compose, persistance, secrets (R1, R2, R5)
 ```
-L'API et l'extension arrivent dans les lots suivants.
+
+## L'API
+Lancée par `docker compose up -d` sur `http://127.0.0.1:3000` (`/health`).
+
+## L'extension
+```bash
+cd extension && npm ci
+npm run lint     # build + web-ext lint
+npm run run      # ouvre Firefox avec l'extension (pile Docker lancée)
+npm test         # logique de remplissage (jsdom)
+```
+Ou, dans Firefox : `about:debugging` → Ce Firefox → Charger un module complémentaire temporaire → `extension/dist/manifest.json` (après `npm run build`). Créer un compte dans la page d'options, puis ouvrir une page de candidature et cliquer sur « Remplir ». L'extension ne soumet jamais le formulaire.
+
+Démo de la transaction : `./scripts/demo-transaction.sh`.

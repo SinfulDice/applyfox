@@ -23,7 +23,8 @@ Le sujet est dans `consignes/sujet.md`. Il prime sur les règles du hub. En cas 
 ## Commandes
 - Lancer : `cp .env.example .env` puis `docker compose up -d --build`
 - Tests : `cd api && npm test` (base lancée) ; `./scripts/check-deploy.sh`
-- Build : `cd api && npx tsc -p .`
+- Build : `cd api && npx tsc -p .` ; `cd extension && npm run build` (sortie `extension/dist/`)
+- Extension : `cd extension && npm test && npm run lint`
 
 ## Pièges connus
 - Le script `docker/db-init/` ne tourne qu'à la création du volume : changer `API_DB_PASSWORD` demande `docker compose down -v`.

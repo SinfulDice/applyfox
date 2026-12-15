@@ -1,0 +1,125 @@
+// Field detection and filling. Pure DOM logic, no extension API: testable with jsdom.
+// This file never submits anything (R26): no submit(), requestSubmit() or click().
+import type { ProfileKey } from "./api.js";
+
+export interface FillData {
+  profile: Partial<Record<ProfileKey, string | null>>;
+  answers: { key: string; text: string }[];
+  mappings: { selector: string; profileKey: string }[];
+}
+export interface FieldInfo { selector: string; label: string }
+export interface FillReport { filled: (FieldInfo & { key: string })[]; unrecognized: FieldInfo[] }
+
+const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+const AUTOCOMPLETE: Record<string, ProfileKey> = {
+  "given-name": "firstName", "family-name": "lastName", email: "email", tel: "phone", "tel-national": "phone",
+  "address-level2": "city", url: "websiteUrl", "organization-title": "jobTitle",
+};
+// Order matters: the first matching key wins (firstName before lastName because of "nom").
+const KEYWORDS: [ProfileKey, RegExp][] = [
+  ["firstName", /prenom|first.?name|given.?name|fname/],
+  ["lastName", /nom de famille|last.?name|family.?name|surname|lname|\bnom\b/],
+  ["email", /e-?mail|courriel/],
+  ["phone", /phone|telephone|\btel\b|mobile|portable/],
+  ["city", /\bville\b|\bcity\b|localite/],
+  ["linkedinUrl", /linkedin/],
+  ["websiteUrl", /github|site.?web|website|portfolio/],
+  ["jobTitle", /intitule du poste|job.?title|poste recherche|titre recherche/],
+  ["availability", /disponib|availability|date de debut|start.?date/],
+];
+const SKIPPED_TYPES = new Set(["hidden", "submit", "button", "reset", "image", "checkbox", "radio", "file", "password"]);
+
+type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+
+function labelOf(el: Control): string {
+  const doc = el.ownerDocument;
+  const byFor = el.id ? doc.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+  const ids = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean);
+  const labelledBy = ids.map((i) => doc.getElementById(i)?.textContent ?? "").join(" ");
+  return (byFor?.textContent || el.closest("label")?.textContent || labelledBy || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+}
+
+export function selectorOf(el: Element): string {
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const name = el.getAttribute("name");
+  if (name) return `${el.tagName.toLowerCase()}[name="${CSS.escape(name)}"]`;
+  const parts: string[] = [];
+  for (let n: Element | null = el; n && n.parentElement; n = n.parentElement) {
+    const same = Array.from(n.parentElement.children).filter((c) => c.tagName === n!.tagName);
+    parts.unshift(`${n.tagName.toLowerCase()}:nth-of-type(${same.indexOf(n) + 1})`);
+  }
+  return parts.join(" > ");
+}
+
+/** R21: autocomplete, then label, name, id, placeholder. Returns the profile key or null. */
+export function detectKey(el: Control): ProfileKey | null {
+  const auto = (el.getAttribute("autocomplete") ?? "").split(/\s+/).pop() ?? "";
+  if (AUTOCOMPLETE[auto]) return AUTOCOMPLETE[auto];
+  for (const hint of [labelOf(el), el.getAttribute("name"), el.id, el.getAttribute("placeholder")]) {
+    const text = norm(hint ?? "");
+    if (!text) continue;
+    for (const [key, re] of KEYWORDS) if (re.test(text)) return key;
+  }
+  if (el instanceof HTMLInputElement && el.type === "email") return "email";
+  if (el instanceof HTMLInputElement && el.type === "tel") return "phone";
+  return null;
+}
+
+function matchAnswer(el: Control, answers: FillData["answers"]) {
+  const text = norm([labelOf(el), el.getAttribute("name"), el.id, el.getAttribute("placeholder")].join(" "));
+  return answers.find((a) => norm(a.key).length > 2 && text.includes(norm(a.key)));
+}
+
+/** R23: native setter + input/change events, so React/Vue keep the value on re-render. */
+export function setValue(el: Control, value: string) {
+  if (el instanceof HTMLSelectElement) {
+    const opt = Array.from(el.options).find((o) => norm(o.text) === norm(value) || norm(o.value) === norm(value));
+    if (!opt) return false;
+    value = opt.value;
+  }
+  const proto = el instanceof HTMLInputElement ? HTMLInputElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLSelectElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}
+
+const mark = (el: Control, color: string) => { el.style.outline = `2px solid ${color}`; el.style.outlineOffset = "1px"; };
+export const GREEN = "#2e7d32";
+export const ORANGE = "#ef6c00";
+
+const isUsable = (el: Control) => {
+  if (el instanceof HTMLInputElement && SKIPPED_TYPES.has(el.type)) return false;
+  if (el.disabled || ("readOnly" in el && el.readOnly)) return false;
+  const style = el.ownerDocument.defaultView!.getComputedStyle(el);
+  return style.display !== "none" && style.visibility !== "hidden";
+};
+
+/** Fills empty, recognised fields. Never touches a submit button or a form. */
+export function runFill(doc: Document, data: FillData, filledNodes: Map<string, Control> = new Map()): FillReport {
+  const report: FillReport = { filled: [], unrecognized: [] };
+  const controls = Array.from(doc.querySelectorAll<Control>("input, textarea, select")).filter(isUsable);
+  for (const el of controls) {
+    if (el.value !== "") continue; // never overwrite what the user typed
+    const selector = selectorOf(el);
+    const label = labelOf(el) || el.getAttribute("placeholder") || el.getAttribute("name") || el.id || "(champ sans nom)";
+    const saved = data.mappings.find((m) => m.selector === selector); // saved mapping wins (R21)
+    const key = saved?.profileKey ?? detectKey(el);
+    let value = key ? data.profile[key as ProfileKey] : undefined;
+    let usedKey: string | null = key;
+    if (!value) {
+      const answer = matchAnswer(el, data.answers);
+      if (answer) { value = answer.text; usedKey = answer.key; }
+    }
+    if (value && usedKey && setValue(el, value)) {
+      mark(el, GREEN);
+      filledNodes.set(selector, el);
+      report.filled.push({ selector, label, key: usedKey });
+    } else {
+      mark(el, ORANGE);
+      report.unrecognized.push({ selector, label });
+    }
+  }
+  return report;
+}

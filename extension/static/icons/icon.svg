@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- fox head -->
+  <polygon points="8,10 38,28 58,28 88,10 84,56 48,90 12,56" fill="#e8741a"/>
+  <polygon points="8,10 30,24 14,42" fill="#7a3a0c"/>
+  <polygon points="88,10 66,24 82,42" fill="#7a3a0c"/>
+  <polygon points="48,90 12,56 30,52 48,66 66,52 84,56" fill="#fff4e6"/>
+  <circle cx="34" cy="44" r="4" fill="#2b1a0e"/>
+  <circle cx="62" cy="44" r="4" fill="#2b1a0e"/>
+  <polygon points="42,74 54,74 48,82" fill="#2b1a0e"/>
+  <!-- form with a check mark -->
+  <rect x="52" y="52" width="38" height="38" rx="6" fill="#ffffff" stroke="#2e7d32" stroke-width="4"/>
+  <path d="M60 71 l8 8 l14 -16" fill="none" stroke="#2e7d32" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

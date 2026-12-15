@@ -36,3 +36,29 @@ docker compose exec db sh -c 'PGPASSWORD="$API_DB_PASSWORD" psql -U api_user -d 
 
 ## R1, R2, R5 — déploiement
 `./scripts/check-deploy.sh` : lance la pile, vérifie les migrations, supprime puis recrée le conteneur `db` en retrouvant la donnée, vérifie que `.env` n'est pas suivi.
+
+## R6–R9, R12–R15, R25, R28–R31 — API
+`cd api && npm test` : `test_R6_…` à `test_R31_…` (`api/test/api.test.ts`, appels HTTP réels sur la base). À la main, sans l'extension :
+```bash
+curl -i localhost:3000/profile                                   # 401 (R7)
+curl -i -X POST localhost:3000/auth/register -H 'content-type: application/json' -d '{"email":"x","password":"1"}'   # 400 (R6)
+```
+
+## R28–R29 — transaction (démo pour l'oral)
+`./scripts/demo-transaction.sh` envoie une candidature de 12 réponses dont la 12ᵉ est vide, puis compte les lignes. Résultat obtenu :
+```
+POST /applications with 12 answers, the 12th blank:
+{"error":"constraint_violation"}   400
+companies|0   job_offers|0   applications|0   application_answers|0
+```
+Pourquoi ça marche : la réponse vide n'est pas refusée par Zod mais par le `CHECK application_answers_value_not_blank_ck`, donc **après** les écritures de l'entreprise, de l'offre, de la candidature et des 11 premières réponses. `db.transaction` (`api/src/routes/applications.ts`) annule tout. Voir `docs/explications/transactions.md`.
+
+## Extension — contrôles manuels (Pierre-Antoine)
+Pile lancée, `cd extension && npm run run` (ouvre Firefox avec l'extension). Compte créé dans les options.
+1. R34 : icône renard + formulaire coché visible dans la barre et la page des modules.
+2. R20/R22 : sur une page de candidature, « Remplir » → bordures vertes/orange, compteur « X remplis, Y à compléter ».
+3. R27 : au premier usage sur un site, Firefox demande l'accès à ce site ; refuser → rien n'est rempli.
+4. R25 : choisir une donnée pour un champ orange ; relancer « Remplir » : il est rempli.
+5. R26 : le formulaire n'est jamais envoyé.
+6. R28/R30/R31 : « J'ai postulé » enregistre ; un second clic → « Déjà enregistrée » ; changer un statut dans la liste.
+Automatisé : `cd extension && npm test` (jsdom) et `npm run lint` (`web-ext lint`, R32).

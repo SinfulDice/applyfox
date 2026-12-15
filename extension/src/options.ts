@@ -1,0 +1,92 @@
+import { ApiError, api, clearToken, getToken, h, PROFILE_FIELDS, setToken } from "./api.js";
+
+const app = document.getElementById("app")!;
+type Profile = Record<string, string | null>;
+type Answer = { id: string; key: string; text: string };
+
+function loginView(message = "") {
+  const email = h("input", { type: "email", required: true, autocomplete: "email" });
+  const password = h("input", { type: "password", required: true, minLength: 8, autocomplete: "current-password" });
+  const msg = h("div", { className: "msg err", textContent: message });
+  const submit = async (path: "/auth/login" | "/auth/register") => {
+    msg.textContent = "";
+    try {
+      if (path === "/auth/register") await api(path, "POST", { email: email.value, password: password.value });
+      const { token } = await api<{ token: string }>("/auth/login", "POST", { email: email.value, password: password.value });
+      await setToken(token);
+      await render();
+    } catch (e) {
+      msg.textContent = e instanceof ApiError && e.status === 409 ? "Cet email a déjà un compte."
+        : e instanceof ApiError && e.status === 401 ? "Email ou mot de passe incorrect."
+        : e instanceof ApiError && e.status === 400 ? "Email invalide ou mot de passe trop court (8 caractères minimum)."
+        : "API injoignable : la pile Docker est-elle lancée ?";
+    }
+  };
+  app.replaceChildren(
+    h("h2", { textContent: "Connexion" }),
+    h("label", { textContent: "Email" }), email,
+    h("label", { textContent: "Mot de passe (8 caractères minimum)" }), password,
+    h("button", { className: "primary", textContent: "Se connecter", onclick: () => submit("/auth/login") }),
+    h("button", { textContent: "Créer un compte", onclick: () => submit("/auth/register") }),
+    msg,
+  );
+}
+
+async function profileView() {
+  const profile = await api<Profile>("/profile");
+  const inputs = new Map<string, HTMLInputElement>();
+  const msg = h("div", { className: "msg" });
+  const form = PROFILE_FIELDS.flatMap(([key, label]) => {
+    const input = h("input", { value: profile[key] ?? "", type: key === "email" ? "email" : "text" });
+    inputs.set(key, input);
+    return [h("label", { textContent: label }), input];
+  });
+  const save = h("button", {
+    className: "primary", textContent: "Enregistrer le profil",
+    onclick: async () => {
+      const body = Object.fromEntries(Array.from(inputs, ([k, i]) => [k, i.value.trim() === "" ? null : i.value.trim()]));
+      if (body.email === null) delete body.email; // email cannot be empty
+      try { await api("/profile", "PUT", body); msg.className = "msg ok"; msg.textContent = "Profil enregistré."; }
+      catch (e) { msg.className = "msg err"; msg.textContent = e instanceof ApiError && e.status === 409 ? "Cet email est déjà utilisé." : "Données invalides."; }
+    },
+  });
+  return [h("h2", { textContent: "Profil" }), ...form, save, msg];
+}
+
+async function answersView() {
+  const list = h("ul");
+  const key = h("input", { placeholder: "Clé (ex. prétentions salariales)" });
+  const text = h("input", { placeholder: "Réponse" });
+  const msg = h("div", { className: "msg err" });
+  const refresh = async () => {
+    const answers = await api<Answer[]>("/answers");
+    list.replaceChildren(...answers.map((a) => h("li", {}, h("span", { className: "title", textContent: `${a.key} : ${a.text}` }),
+      h("button", { textContent: "Supprimer", onclick: async () => { await api(`/answers/${a.id}`, "DELETE"); await refresh(); } }))));
+  };
+  await refresh();
+  const add = h("button", {
+    textContent: "Ajouter",
+    onclick: async () => {
+      msg.textContent = "";
+      try { await api("/answers", "POST", { key: key.value, text: text.value }); key.value = text.value = ""; await refresh(); }
+      catch (e) { msg.textContent = e instanceof ApiError && e.status === 409 ? "Cette clé existe déjà." : "Clé et réponse obligatoires."; }
+    },
+  });
+  return [h("h2", { textContent: "Réponses types" }), list, h("div", { className: "row" }, key, text), add, msg];
+}
+
+async function render() {
+  if (!(await getToken())) return loginView();
+  try {
+    const logout = h("button", {
+      textContent: "Se déconnecter",
+      onclick: async () => { try { await api("/auth/logout", "POST"); } finally { await clearToken(); await render(); } },
+    });
+    app.replaceChildren(...(await profileView()), ...(await answersView()), h("h2", { textContent: "Compte" }), logout);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) return loginView("Session expirée, reconnectez-vous.");
+    app.replaceChildren(h("div", { className: "msg err", textContent: "API injoignable : lancez `docker compose up -d`." }));
+  }
+}
+
+void render();
