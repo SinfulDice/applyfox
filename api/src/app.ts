@@ -58,6 +58,7 @@ export function buildApp(db: Db, options: { renderCv?: RenderCv; ai?: AiClient; 
       return err.reason === "quota" ? reply.code(429).send({ error: "ai_quota" }) : reply.code(503).send({ error: "ai_unavailable", reason: err.reason });
     }
     if (status === 404) return reply.code(404).send({ error: "not_found" });
+    if (status === 409) return reply.code(409).send({ error: "conflict" });
     if (status && status < 500) return reply.code(status).send({ error: "bad_request" });
     app.log.error(err);
     return reply.code(500).send({ error: "internal_error" });

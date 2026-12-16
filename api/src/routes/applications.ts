@@ -5,6 +5,7 @@ import type { Db } from "../db/client.js";
 import { generateCv } from "../cv/generate.js";
 import { buildTailoredCv, type RenderCv } from "../cv/service.js";
 import { APPLICATION_STATUSES, applicationAnswers, applicationCvs, applicationEvents, applications, companies, jobOffers } from "../db/schema.js";
+import { httpError } from "../cv/service.js";
 import { selectionBody } from "./cv.js";
 
 const createBody = z.object({
@@ -19,11 +20,51 @@ const createBody = z.object({
   cv: selectionBody.optional(),
 }).strict();
 
+// R50: the same offer data as a post, without the CV. Blank values are refused by the database CHECK (whole request undone).
+const draftBody = createBody.omit({ cv: true });
+
 const idParam = z.object({ id: z.string().uuid() });
 const statusBody = z.object({ status: z.enum(APPLICATION_STATUSES) }).strict();
 const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(10) });
 
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type AnswerInput = { fieldKey: string; value: string };
+
+/** The company of this user (matched without case) and the offer with this URL; either is created when missing. */
+async function companyAndOffer(tx: Tx, userId: string, body: { company: string; title: string; url: string }) {
+  let [company] = await tx.select({ id: companies.id }).from(companies)
+    .where(and(eq(companies.userId, userId), sql`lower(${companies.name}) = lower(${body.company})`));
+  company ??= (await tx.insert(companies).values({ userId, name: body.company }).returning({ id: companies.id }))[0];
+  let [offer] = await tx.select({ id: jobOffers.id }).from(jobOffers).where(and(eq(jobOffers.userId, userId), eq(jobOffers.url, body.url)));
+  offer ??= (await tx.insert(jobOffers).values({ userId, companyId: company.id, title: body.title, url: body.url }).returning({ id: jobOffers.id }))[0];
+  return { company, offer };
+}
+
+/** One row per (application, field): a new value replaces the old one, a new field is added (R50, R52). */
+async function saveAnswers(tx: Tx, applicationId: string, answers: AnswerInput[]) {
+  if (!answers.length) return;
+  await tx.insert(applicationAnswers).values(answers.map((a) => ({ ...a, applicationId })))
+    .onConflictDoUpdate({ target: [applicationAnswers.applicationId, applicationAnswers.fieldKey], set: { value: sql`excluded.value` } });
+}
+
 export const applicationRoutes = (db: Db, render: RenderCv = generateCv): FastifyPluginAsync => async (app) => {
+  // R50: "Remplir" keeps a draft. Replaying it (other pages of the form) never duplicates anything: one company,
+  // one offer, one application per offer, one answer per field. One transaction; a blank answer undoes it all.
+  app.put("/applications/draft", async (req, reply) => {
+    const body = draftBody.parse(req.body);
+    const userId = req.userId;
+    const result = await db.transaction(async (tx) => {
+      const { offer } = await companyAndOffer(tx, userId, body);
+      const [existing] = await tx.select({ id: applications.id, status: applications.status }).from(applications)
+        .where(and(eq(applications.userId, userId), eq(applications.jobOfferId, offer.id)));
+      if (existing && existing.status !== "draft") return { id: existing.id, status: existing.status, created: false }; // already posted: untouched
+      const application = existing ?? (await tx.insert(applications).values({ userId, jobOfferId: offer.id, status: "draft" }).returning())[0];
+      await saveAnswers(tx, application.id, body.answers);
+      return { id: application.id, status: application.status, created: !existing };
+    });
+    return reply.code(result.created ? 201 : 200).send({ id: result.id, status: result.status });
+  });
+
   // R28: company + offer + application + answers + event in ONE transaction.
   // Any thrown error rolls back all of it; duplicates give 409 (R30).
   app.post("/applications", async (req, reply) => {
@@ -33,20 +74,24 @@ export const applicationRoutes = (db: Db, render: RenderCv = generateCv): Fastif
     const cv = body.cv ? await buildTailoredCv(db, userId, body.cv, render) : null;
     if (body.cv && !cv) return reply.code(400).send({ error: "profile_incomplete" });
     const created = await db.transaction(async (tx) => {
-      let [company] = await tx.select({ id: companies.id }).from(companies)
-        .where(and(eq(companies.userId, userId), sql`lower(${companies.name}) = lower(${body.company})`));
-      company ??= (await tx.insert(companies).values({ userId, name: body.company }).returning({ id: companies.id }))[0];
-
-      let [offer] = await tx.select({ id: jobOffers.id }).from(jobOffers)
-        .where(and(eq(jobOffers.userId, userId), eq(jobOffers.url, body.url)));
-      offer ??= (await tx.insert(jobOffers).values({ userId, companyId: company.id, title: body.title, url: body.url }).returning({ id: jobOffers.id }))[0];
-
-      const [application] = await tx.insert(applications).values({ userId, jobOfferId: offer.id, status: "applied" }).returning();
-      if (body.answers.length) {
-        await tx.insert(applicationAnswers).values(body.answers.map((a) => ({ ...a, applicationId: application.id })));
+      const { company, offer } = await companyAndOffer(tx, userId, body);
+      const [existing] = await tx.select({ id: applications.id, status: applications.status }).from(applications)
+        .where(and(eq(applications.userId, userId), eq(applications.jobOfferId, offer.id)));
+      if (existing && existing.status !== "draft") throw httpError(409, "already applied"); // R30: undoes what this request wrote
+      let application;
+      if (existing) {
+        // R52: the draft of this offer becomes the posted application; the user's corrections are kept.
+        await tx.update(jobOffers).set({ companyId: company.id, title: body.title }).where(eq(jobOffers.id, offer.id));
+        [application] = await tx.update(applications).set({ status: "applied", updatedAt: new Date() }).where(eq(applications.id, existing.id)).returning();
+      } else {
+        [application] = await tx.insert(applications).values({ userId, jobOfferId: offer.id, status: "applied" }).returning();
       }
+      await saveAnswers(tx, application.id, body.answers);
       await tx.insert(applicationEvents).values({ applicationId: application.id, type: "applied", status: "applied" });
-      if (cv) await tx.insert(applicationCvs).values({ applicationId: application.id, filename: cv.filename, mimeType: "application/pdf", data: cv.pdf });
+      if (cv) {
+        await tx.insert(applicationCvs).values({ applicationId: application.id, filename: cv.filename, mimeType: "application/pdf", data: cv.pdf })
+          .onConflictDoUpdate({ target: applicationCvs.applicationId, set: { filename: cv.filename, data: cv.pdf, createdAt: new Date() } });
+      }
       return application;
     });
     return reply.code(201).send(created);

@@ -160,6 +160,80 @@ describe("R14 / R15 / R25 profile, answers, mappings", () => {
   });
 });
 
+describe("R50-R52 drafts", () => {
+  const answersOf = async (applicationId: string) =>
+    (await pool.query("SELECT field_key, value FROM application_answers WHERE application_id = $1 ORDER BY field_key", [applicationId])).rows;
+  it("test_R50_replaying_the_draft_over_three_pages_creates_no_duplicate", async () => {
+    const u = await signup();
+    const body = offer({ answers: [{ fieldKey: "firstName", value: "Jean" }, { fieldKey: "city", value: "Paris" }] });
+    const p1 = await call("PUT", "/applications/draft", u.token, body);
+    expect(p1.status).toBe(201);
+    expect(p1.body.status).toBe("draft");
+    const p2 = await call("PUT", "/applications/draft", u.token, { ...body, answers: [{ fieldKey: "city", value: "Lyon" }, { fieldKey: "phone", value: "0600000000" }] });
+    expect(p2.status).toBe(200);
+    expect(p2.body.id).toBe(p1.body.id);
+    const p3 = await call("PUT", "/applications/draft", u.token, { ...body, company: "ACME", answers: [{ fieldKey: "email", value: "a@b.fr" }] });
+    expect(p3.body.id).toBe(p1.body.id);
+    expect([await count("companies", u.id), await count("job_offers", u.id), await count("applications", u.id)]).toEqual([1, 1, 1]);
+    expect(await answersOf(p1.body.id)).toEqual([
+      { field_key: "city", value: "Lyon" }, { field_key: "email", value: "a@b.fr" }, { field_key: "firstName", value: "Jean" }, { field_key: "phone", value: "0600000000" },
+    ]);
+    const other = await call("PUT", "/applications/draft", u.token, offer({ answers: [] })); // another offer: another application
+    expect(other.status).toBe(201);
+    expect(await count("applications", u.id)).toBe(2);
+  });
+  it("test_R50_a_blank_answer_in_a_draft_refuses_the_request_and_keeps_nothing", async () => {
+    const u = await signup();
+    const r = await call("PUT", "/applications/draft", u.token, offer({ answers: [{ fieldKey: "a", value: "1" }, { fieldKey: "b", value: "  " }] }));
+    expect(r.status).toBe(400);
+    expect([await count("companies", u.id), await count("job_offers", u.id), await count("applications", u.id)]).toEqual([0, 0, 0]);
+  });
+  it("test_R50_a_draft_never_changes_an_application_that_was_already_posted", async () => {
+    const u = await signup();
+    const body = offer({ answers: [{ fieldKey: "a", value: "1" }] });
+    const posted = await call("POST", "/applications", u.token, body);
+    const r = await call("PUT", "/applications/draft", u.token, { ...body, answers: [{ fieldKey: "b", value: "2" }] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ id: posted.body.id, status: "applied" });
+    expect(await answersOf(posted.body.id)).toEqual([{ field_key: "a", value: "1" }]);
+  });
+  it("test_R50_drafts_are_private_and_listed_with_their_status", async () => {
+    const u = await signup();
+    const v = await signup();
+    const body = offer();
+    await call("PUT", "/applications/draft", u.token, body);
+    expect((await call("GET", "/applications", u.token)).body[0]).toMatchObject({ status: "draft", url: body.url });
+    expect((await call("GET", "/applications", v.token)).body).toEqual([]);
+    expect((await call("PUT", "/applications/draft", undefined, body)).status).toBe(401);
+    expect((await call("PUT", "/applications/draft", u.token, { ...body, extra: 1 })).status).toBe(400);
+  });
+  it("test_R52_posting_promotes_the_draft_keeps_its_answers_and_a_second_post_gives_409", async () => {
+    const u = await signup();
+    const body = offer({ answers: [{ fieldKey: "a", value: "1" }, { fieldKey: "b", value: "2" }] });
+    const draft = await call("PUT", "/applications/draft", u.token, body);
+    const posted = await call("POST", "/applications", u.token, { ...body, company: "Corrected Co", title: "Corrected title", answers: [{ fieldKey: "b", value: "22" }, { fieldKey: "c", value: "3" }] });
+    expect(posted.status).toBe(201);
+    expect(posted.body).toMatchObject({ id: draft.body.id, status: "applied" });
+    expect(await count("applications", u.id)).toBe(1);
+    expect(await answersOf(draft.body.id)).toEqual([{ field_key: "a", value: "1" }, { field_key: "b", value: "22" }, { field_key: "c", value: "3" }]);
+    const ev = await pool.query("SELECT type FROM application_events WHERE application_id = $1", [draft.body.id]);
+    expect(ev.rows.map((x) => x.type)).toEqual(["applied"]);
+    const row = (await call("GET", "/applications", u.token)).body[0];
+    expect(row).toMatchObject({ company: "Corrected Co", title: "Corrected title", status: "applied" });
+    expect((await call("POST", "/applications", u.token, body)).status).toBe(409);
+  });
+  it("test_R52_a_failure_while_promoting_keeps_the_draft_as_it_was", async () => {
+    const u = await signup();
+    const body = offer({ answers: [{ fieldKey: "a", value: "1" }] });
+    const draft = await call("PUT", "/applications/draft", u.token, body);
+    const r = await call("POST", "/applications", u.token, { ...body, company: "Nope", answers: [{ fieldKey: "z", value: "   " }] });
+    expect(r.status).toBe(400);
+    expect((await call("GET", "/applications", u.token)).body[0]).toMatchObject({ id: draft.body.id, status: "draft", company: "Acme" });
+    expect(await count("companies", u.id)).toBe(1);
+    expect(await answersOf(draft.body.id)).toEqual([{ field_key: "a", value: "1" }]);
+  });
+});
+
 describe("R28-R31 applications", () => {
   it("test_R28_application_writes_everything_in_one_go_and_reuses_company", async () => {
     const u = await signup();
