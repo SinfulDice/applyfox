@@ -209,6 +209,23 @@ describe("R45 / R46 (pure)", () => {
   });
 });
 
+describe("R54 answers as targets of the guess (pure)", () => {
+  it("test_R54_an_answer_key_is_kept_only_if_it_exists_and_only_keys_are_sent", async () => {
+    const seen: AiRequest[] = [];
+    const matches = await matchFields(async (r) => {
+      seen.push(r);
+      return JSON.stringify({ matches: [{ id: "f1", profileKey: "answer:motivation" }, { id: "f2", profileKey: "answer:secret" }, { id: "f3", profileKey: "email" }] });
+    }, [{ id: "#a", label: "Why do you want to work here?" }, { id: "#b", label: "Autre" }, { id: "#c", label: "Mail" }], ["motivation", "salaire"]);
+    expect(matches).toEqual([{ id: "#a", profileKey: "answer:motivation" }, { id: "#c", profileKey: "email" }]);
+    expect(seen[0].system + seen[0].user).toContain("motivation");
+    expect(seen[0].system + seen[0].user).toContain("salaire");
+    // Without any saved answer the model is not offered the "answer:" form at all.
+    const none = await matchFields(async (r) => { seen.push(r); return JSON.stringify({ matches: [{ id: "f1", profileKey: "answer:motivation" }] }); }, [{ id: "#a", label: "Why?" }]);
+    expect(none).toEqual([]);
+    expect(seen[1].system + seen[1].user).not.toContain("answer:");
+  });
+});
+
 describe("R47 analyse a CV (pure)", () => {
   const CV = "Camille DURAND\ncamille.durand@exemple.fr\n06 12 34 56 78\nlinkedin.com/in/camille-durand\nVille : Bordeaux\nEXPÉRIENCES\nStage développeur web — Agence Pixel\n2025\nComposants React et API Node.js\nFORMATION\nBachelor Informatique, Sup de Vinci\nLANGUES\nAnglais B2";
   it("test_R47_values_found_in_the_cv_are_kept_in_the_shape_of_R18", async () => {
@@ -527,6 +544,20 @@ describe("R45 / R46 / R47 (routes)", () => {
     expect((await call(app, "POST", "/ai/fields", u.token, { fields: Array.from({ length: 41 }, (_, i) => ({ id: `#${i}`, label: "x" })) })).status).toBe(400);
     expect((await call(app, "POST", "/ai/fields", u.token, { fields: [{ id: "#a", label: "x".repeat(201) }] })).status).toBe(400);
     expect((await call(app, "POST", "/ai/fields", u.token, { fields: [{ id: "#a", label: "ok", value: "secret" }] })).status).toBe(400);
+  });
+  it("test_R54_the_server_adds_the_answer_keys_of_this_user_never_their_text_nor_another_users_keys", async () => {
+    const ai = fakeAi(() => JSON.stringify({ matches: [{ id: "f1", profileKey: "answer:motivation" }, { id: "f2", profileKey: "answer:autre" }] }));
+    const app = build(ai); await app.ready();
+    const u = await signup(true);
+    const other = await signup(true);
+    await call(plain, "POST", "/answers", u.token, { key: "motivation", text: "Parce que le produit me passionne vraiment." });
+    await call(plain, "POST", "/answers", other.token, { key: "autre", text: "Texte de l'autre utilisateur" });
+    const r = await call(app, "POST", "/ai/fields", u.token, { fields: [{ id: "#q", label: "Pourquoi nous rejoindre ?" }, { id: "#z", label: "Zzz" }] });
+    expect(r.body).toEqual({ matches: [{ id: "#q", profileKey: "answer:motivation" }] }); // "autre" belongs to someone else
+    const sent = ai.calls[0].system + ai.calls[0].user;
+    expect(sent).toContain("motivation");
+    expect(sent).not.toContain("passionne");
+    expect(sent).not.toContain("autre");
   });
   it("test_R47_analyses_the_stored_cv_keeps_only_what_is_in_it_and_sends_its_full_text", async () => {
     const u = await signup(true);

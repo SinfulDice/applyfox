@@ -23,6 +23,19 @@ export function aiErrorMessage(e: unknown): string {
 
 export const PROFILE_VALUE_KEYS = ["firstName", "lastName", "fullName", "email", "phone", "city", "jobTitle", "linkedinUrl", "websiteUrl", "availability"] as const;
 
+/** R54: the value for a key chosen by the AI: a profile key, or "answer:<key>" for the text of a saved answer. */
+export function valueForMatch(data: { profile: Record<string, string | null | undefined>; answers: { key: string; text: string }[] }, key: string): string | null {
+  if (key.startsWith("answer:")) return data.answers.find((a) => a.key === key.slice(7))?.text || null;
+  return valueForKey(data.profile, key);
+}
+
+/** R54: what the popup says after "Deviner avec l'IA": filled, recognised but empty in the profile, or nothing recognised. */
+export function guessSummary(matched: number, filled: number): { text: string; cls: "ok" | "warn" } {
+  if (filled) return { text: `${filled} champ(s) rempli(s) avec l'IA : à vérifier.`, cls: "ok" };
+  if (matched) return { text: `L'IA a reconnu ${matched} champ(s), mais la donnée correspondante est vide dans votre profil ou vos réponses types.`, cls: "warn" };
+  return { text: "L'IA n'a reconnu aucun champ : ils demandent des informations absentes de votre profil et de vos réponses types (ajoutez-les dans les options).", cls: "warn" };
+}
+
 /** The value of a profile key; `fullName` is the first and last name together (R46). Null when it is empty. */
 export function valueForKey(profile: Record<string, string | null | undefined>, key: string): string | null {
   if (key === "fullName") return [profile.firstName, profile.lastName].filter(Boolean).join(" ") || null;

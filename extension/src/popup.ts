@@ -1,4 +1,4 @@
-import { aiErrorMessage, aiNoteMessage, aiUsable, valueForKey } from "./ai.js";
+import { aiErrorMessage, aiNoteMessage, aiUsable, guessSummary, valueForMatch } from "./ai.js";
 import {
   ApiError, STATUS_LABELS, type AiStatus, type OfferInfo, type ProfileKey, type TailorItem, type TailorProposal, type TailorSelection,
   api, downloadFrom, fetchCvFile, fetchTailoredCv, getToken, h, PROFILE_FIELDS,
@@ -286,7 +286,7 @@ async function mainView() {
           let filled = 0;
           for (const m of matches) {
             const field = fields[Number(m.id)];
-            const value = field && valueForKey(data.profile as Record<string, string | null | undefined>, m.profileKey);
+            const value = field && valueForMatch({ profile: data.profile as Record<string, string | null | undefined>, answers: data.answers }, m.profileKey);
             if (!field || !value) continue;
             const res = await sendToTab<{ ok: boolean }>({ type: "fillOne", selector: field.selector, value, key: m.profileKey });
             if (!res.ok) continue;
@@ -295,7 +295,8 @@ async function mainView() {
             if (select) { select.disabled = true; select.title = "Rempli avec l'IA"; }
             filled++;
           }
-          setStatus(filled ? `${filled} champ(s) rempli(s) avec l'IA : à vérifier.` : "L'IA n'a rien reconnu.", filled ? "ok" : "warn");
+          const summary = guessSummary(matches.length, filled);
+          setStatus(summary.text, summary.cls);
         } catch (e) { setStatus(aiErrorMessage(e), "err"); } finally { guess.disabled = false; }
       },
     });

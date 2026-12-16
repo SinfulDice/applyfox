@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiErrorMessage, aiNoteMessage, aiUsable, valueForKey } from "../src/ai.js";
+import { aiErrorMessage, aiNoteMessage, aiUsable, guessSummary, valueForKey, valueForMatch } from "../src/ai.js";
 import { ApiError } from "../src/api.js";
 
 describe("R43 the AI is usable only when configured, switched on and calls remain", () => {
@@ -45,5 +45,20 @@ describe("R46 the value to put in a field comes from the profile, never from the
     expect(valueForKey(profile, "password")).toBeNull();
     expect(valueForKey({ password: "secret" } as Record<string, string>, "password")).toBeNull();
     expect(valueForKey(profile, "constructor")).toBeNull();
+  });
+});
+
+describe("R54 the guess can use the saved answers and says why nothing was filled", () => {
+  const data = { profile: { firstName: "Camille", email: "c@d.fr" }, answers: [{ key: "motivation", text: "Parce que le produit me plaît." }] };
+  it("test_R54_an_answer_key_gives_the_text_of_that_answer_and_an_unknown_one_nothing", () => {
+    expect(valueForMatch(data, "answer:motivation")).toBe("Parce que le produit me plaît.");
+    expect(valueForMatch(data, "answer:autre")).toBeNull();
+    expect(valueForMatch(data, "email")).toBe("c@d.fr");
+    expect(valueForMatch(data, "phone")).toBeNull();
+  });
+  it("test_R54_the_summary_tells_nothing_recognised_from_recognised_but_empty", () => {
+    expect(guessSummary(0, 0)).toMatchObject({ cls: "warn", text: expect.stringContaining("aucun champ") });
+    expect(guessSummary(3, 0)).toMatchObject({ cls: "warn", text: expect.stringContaining("3 champ") });
+    expect(guessSummary(3, 2)).toEqual({ cls: "ok", text: "2 champ(s) rempli(s) avec l'IA : à vérifier." });
   });
 });

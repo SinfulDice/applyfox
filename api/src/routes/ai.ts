@@ -3,7 +3,9 @@ import type { FastifyPluginAsync } from "fastify";
 import type { AiClient } from "../ai/client.js";
 import { aiStatus, useAi } from "../ai/service.js";
 import { extractOffer, matchFields } from "../ai/tasks.js";
+import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { userAnswers } from "../db/schema.js";
 
 const offerBody = z.object({
   title: z.string().trim().max(300).default(""),
@@ -27,7 +29,9 @@ export const aiRoutes = (db: Db, ai: AiClient, limit: number | null): FastifyPlu
   // R46: which profile data goes in which unknown field. Only the labels of the fields are sent.
   app.post("/ai/fields", async (req) => {
     const { fields } = fieldsBody.parse(req.body);
-    const matches = await useAi(db, ai, req.userId, limit, (c) => matchFields(c.complete, fields));
+    // R54: the keys (never the texts) of this user's saved answers are offered as targets too.
+    const keys = (await db.select({ key: userAnswers.key }).from(userAnswers).where(eq(userAnswers.userId, req.userId))).map((r) => r.key).slice(0, 30);
+    const matches = await useAi(db, ai, req.userId, limit, (c) => matchFields(c.complete, fields, keys));
     return { matches };
   });
 };

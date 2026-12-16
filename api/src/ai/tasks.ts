@@ -123,20 +123,23 @@ export async function extractOffer(complete: Complete, offer: { title: string; t
 export const PROFILE_KEYS = ["firstName", "lastName", "fullName", "email", "phone", "city", "jobTitle", "linkedinUrl", "websiteUrl", "availability"] as const;
 export interface FieldToMatch { id: string; label: string }
 
-const SYSTEM_FIELDS = `Tu aides à remplir un formulaire de candidature. Pour chaque champ, d'après son libellé, tu choisis la donnée du profil à y mettre parmi : ${PROFILE_KEYS.join(", ")} (fullName = prénom et nom ensemble). Si aucune ne convient, mets null.
+const systemFields = (answerKeys: string[]) => `Tu aides à remplir un formulaire de candidature. Pour chaque champ, d'après son libellé, tu choisis la donnée du profil à y mettre parmi : ${PROFILE_KEYS.join(", ")} (fullName = prénom et nom ensemble).${
+  answerKeys.length ? ` Pour une question ouverte, tu peux aussi choisir l'une des réponses types de l'utilisateur, écrite "answer:<clé>", parmi : ${answerKeys.map((k) => `answer:${k}`).join(", ")}.` : ""
+} Si aucune ne convient, mets null.
 Réponds uniquement par un objet JSON {"matches":[{"id":"f1","profileKey":"email"}]}. Utilise uniquement les ids fournis.`;
 const fieldsSchema = z.object({ matches: z.array(z.object({ id: z.string(), profileKey: z.string().nullable().optional() })) });
 
 /** Only the labels are sent. A key outside the fixed list, or an id we never gave, is dropped. */
-export async function matchFields(complete: Complete, fields: FieldToMatch[]): Promise<{ id: string; profileKey: (typeof PROFILE_KEYS)[number] }[]> {
+export async function matchFields(complete: Complete, fields: FieldToMatch[], answerKeys: string[] = []): Promise<{ id: string; profileKey: string }[]> {
   const short = new Map(fields.map((f, i) => [`f${i + 1}`, f.id]));
   const list = fields.map((f, i) => `- id f${i + 1} : ${f.label.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
-  const { matches } = parse(fieldsSchema, await complete({ system: SYSTEM_FIELDS, user: `CHAMPS DU FORMULAIRE :\n${list}`, json: true, maxTokens: 1200 }));
+  const { matches } = parse(fieldsSchema, await complete({ system: systemFields(answerKeys), user: `CHAMPS DU FORMULAIRE :\n${list}`, json: true, maxTokens: 1200 }));
   const seen = new Set<string>();
-  const out: { id: string; profileKey: (typeof PROFILE_KEYS)[number] }[] = [];
+  const out: { id: string; profileKey: string }[] = [];
+  const allowed = new Set<string>([...PROFILE_KEYS, ...answerKeys.map((k) => `answer:${k}`)]);
   for (const m of matches) {
     const id = short.get(m.id);
-    const key = (PROFILE_KEYS as readonly string[]).includes(m.profileKey ?? "") ? (m.profileKey as (typeof PROFILE_KEYS)[number]) : null;
+    const key = allowed.has(m.profileKey ?? "") ? m.profileKey! : null;
     if (!id || !key || seen.has(id)) continue;
     seen.add(id);
     out.push({ id, profileKey: key });
