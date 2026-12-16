@@ -19,7 +19,7 @@ const AUTOCOMPLETE: Record<string, ProfileKey> = {
 // Order matters: the first matching key wins (firstName before lastName because of "nom").
 type Key = ProfileKey | "fullName"; // fullName = firstName + lastName, for a single "Full name" field
 const KEYWORDS: [Key, RegExp][] = [
-  ["fullName", /full.?name|nom complet|nom et prenom|prenom et nom|nom prenom|prenom nom|^name$/],
+  ["fullName", /full.?name|legal.?name|nom complet|nom et prenom|prenom et nom|nom prenom|prenom nom|^(?:your )?name[\s*✱:]*(?:\(.*\))?$/],
   ["firstName", /prenom|first.?name|given.?name|fname/],
   ["lastName", /nom de famille|last.?name|family.?name|surname|lname|\bnom\b/],
   ["email", /e-?mail|courriel/],

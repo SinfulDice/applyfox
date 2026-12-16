@@ -159,7 +159,7 @@ export async function cvView(profile: Profile, ai: AiStatus, refresh: (msg?: str
       say(msg, "Analyse du CV…");
       try {
         const { suggestions, warnings } = await uploadCv(f);
-        const notes = warnings.map((w) => WARNING_TEXT[w]);
+        const notes = (warnings ?? []).map((w) => WARNING_TEXT[w]);
         if (notes.length) say(msg, `CV enregistré, mais : ${notes.join(" ")}`, "warn");
         else say(msg, "CV enregistré. Vérifiez les propositions ci-dessous.", "ok");
         proposals.replaceChildren(suggestionsPanel(suggestions, profile, existing, (m) => void refresh(m)));

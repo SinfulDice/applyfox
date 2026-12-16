@@ -37,6 +37,12 @@ describe("R21 recognition order", () => {
     expect($("#l").value).toBe("Lyon");
     expect(r.unrecognized).toHaveLength(0);
   });
+  it("test_R21_legal_name_and_bare_name_labels_seen_on_a_real_ashby_form", () => {
+    page(`<label for="a">Legal Name</label><input id="a"><label for="b">Name*</label><input id="b"><label for="c">Name of your last employer</label><input id="c">`);
+    const r = runFill(document, data);
+    expect([$("#a").value, $("#b").value, $("#c").value]).toEqual(["Pierre Dupont", "Pierre Dupont", ""]);
+    expect(r.unrecognized).toHaveLength(1);
+  });
   it("test_R21_saved_mapping_beats_detection", () => {
     page(`<input id="q1" name="email">`);
     runFill(document, { ...data, mappings: [{ selector: "#q1", profileKey: "city" }] });

@@ -14,7 +14,7 @@ afterAll(async () => { await driver?.quit(); });
 describe.skipIf(!url)("fill on a real site", () => {
   it("test_live_fill_report", async () => {
     await driver.get(url!);
-    await new Promise((r) => setTimeout(r, 4000));
+    await new Promise((r) => setTimeout(r, Number(process.env.LIVE_WAIT ?? 4000)));
     if (process.env.LIVE_LINK) { // follow the first link matching a CSS selector (e.g. an offer card)
       const href = await driver.findElement(By.css(process.env.LIVE_LINK)).getAttribute("href");
       log("following", href);
