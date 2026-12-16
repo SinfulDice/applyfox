@@ -1,0 +1,49 @@
+# Oral du jeudi 17/12/2026 (15 h–17 h)
+
+Source : `consignes/sujet.md` (copie du Notion du 2026-12-15). **Le sujet ne décrit ni la durée par élève ni le déroulé** ; il dit seulement ce que l'on te fera vérifier (colonne « Comment le vérifier ? »). Relire la page Notion ce soir pour voir si elle a changé.
+
+## Ce qu'on te demandera de montrer, dans l'ordre du sujet
+| # | Critère du sujet | Démo | Où |
+|---|---|---|---|
+| 1 | Données retrouvées après suppression du conteneur PostgreSQL | Enregistrer un profil depuis l'extension, puis `docker compose rm -sf db && docker compose up -d`, recharger l'extension | R1, R2 : `./scripts/check-deploy.sh` fait la même chose |
+| 2 | Compte dédié à l'API, droits limités | `docker compose exec db sh -c 'PGPASSWORD="$API_DB_PASSWORD" psql -U api_user -d "$POSTGRES_DB" -c "SELECT count(*) FROM users"'` (passe), puis le même avec `DROP TABLE users` (refusé : `must be owner of table users`) | R4, `docs/config/`, `docker/db-init/01-api-user.sh` |
+| 3 | API sécurisée sans passer par l'extension | `curl -i localhost:3000/profile` → 401 ; `curl -i -X POST localhost:3000/auth/register -H 'content-type: application/json' -d '{"email":"x","password":"1"}'` → 400 ; une ressource d'un autre utilisateur → 404 | R6–R9, `docs/explications/api-securite.md` |
+| 4 | Contraintes et clés étrangères | Reprendre une ligne du tableau de `docs/verifications.md` (R11), par exemple `UPDATE applications SET status='hired';` → `applications_status_ck` | R10, R11, `docs/explications/contraintes-et-cles-etrangeres.md` |
+| 5 | Transaction avec erreur après la première écriture | `./scripts/demo-transaction.sh` : 12 réponses dont la 12ᵉ vide, refus `400`, 0 ligne conservée | R28, R29, `docs/explications/transactions.md` |
+
+Schéma de la base (13 tables) : `docs/explications/schema-de-la-base.md`. Chaque notion utilisée a une fiche dans `docs/explications/`.
+
+## Démo de l'extension (le cœur du projet)
+1. `cd extension && npm run run` (Firefox avec l'extension, pile Docker lancée).
+2. Options : profil, CV importé, propositions à valider (R18, avertissements R48).
+3. Ouvrir une offre de la liste ci-dessous → icône → « Remplir » (autoriser le site) → bordures vertes/orange, compteur.
+4. « Adapter mon CV » sur une offre HelloWork → PDF.
+5. « J'ai postulé » → enregistrement transactionnel (R28), statut modifiable.
+**Ne jamais cliquer sur « Envoyer » / « Submit »** sur ces vraies offres (R26 : l'extension ne soumet jamais, toi non plus pendant la démo).
+
+## ATS qui fonctionnent : pages de test (vérifiées le 2026-12-16, réponse 200)
+Les offres ferment : si un lien est mort, la fiche `docs/ats-survey.md` donne la méthode pour en retrouver une.
+
+| ATS | Lien de l'offre (formulaire) | Ce qui se remplit |
+|---|---|---|
+| HelloWork | https://www.hellowork.com/fr-fr/emplois/86336944.html (connecté, bouton « Postuler ») | formulaire de candidature + CV adapté (vérifié à la main) |
+| Lever | https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd/apply | nom complet, e-mail, téléphone, ville, LinkedIn, GitHub, portfolio |
+| Greenhouse | https://job-boards.greenhouse.io/anthropic/jobs/5456619008 · https://job-boards.greenhouse.io/discord/jobs/8945798002 · https://job-boards.greenhouse.io/figma/jobs/6280374004 · https://job-boards.greenhouse.io/gitlab/jobs/8955474002 | prénom, nom, e-mail, téléphone, ville, LinkedIn, site |
+| Workable | https://apply.workable.com/blueground/j/DF694D45CA/apply/ · https://apply.workable.com/huggingface/j/2F83B48969/apply/ | prénom, nom, e-mail, téléphone, ville, liens |
+| Ashby | https://jobs.ashbyhq.com/ramp/34413f8d-26bf-4bbc-8ade-eb309a0e2245/application · https://jobs.ashbyhq.com/notion/939da8ac-3f55-4e23-8b13-ed4867a8f4e0/application | nom, e-mail, téléphone, LinkedIn |
+| Teamtailor | https://career.teamtailor.com/jobs/8845258-sales-development-representative-north-america/applications/new | prénom, nom, e-mail, téléphone, adresse |
+| Personio | https://personio.jobs.personio.de/job/2919702/apply?display=en | prénom, nom, e-mail, téléphone, LinkedIn, date de début |
+| Breezy | https://blenderbox.breezy.hr/p/11b55c4e2019-python-technical-architect/apply | nom complet, e-mail, téléphone |
+
+## Ce qu'il faut dire honnêtement
+- **Non vérifiés** : SmartRecruiters (captcha anti-robot et composants web), Join (formulaire après un clic), Pinpoint (offre fermée).
+- **Jamais remplis** : questions ouvertes, listes déroulantes personnalisées, pays (absent du profil) ; l'IA optionnelle (R46) et la mémoire par site (R25) répondent à une partie.
+- **Pistes** : pays, compteur « à compléter », iframes, shadow DOM : `docs/ats-survey.md`.
+- Extraction du CV par règles : limites connues (scans, titres de sections inventés, dates exotiques) ; l'utilisateur valide toujours, des avertissements s'affichent (R48) ; l'IA optionnelle (R47) améliore.
+
+## Avant de partir
+- [ ] `docker compose up -d` : `curl localhost:3000/health` répond 200.
+- [ ] `cd api && npm test`, `cd extension && npm test` : verts.
+- [ ] Compte créé dans les options, CV importé et validé.
+- [ ] `.env.example` complété (`AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL`) : README fonctionnel pour « un autre groupe ».
+- [ ] Un test de `README.md` sur un dossier propre (`git clone` ailleurs, `cp .env.example .env`).
