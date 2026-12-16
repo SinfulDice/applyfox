@@ -290,6 +290,44 @@ describe("R18 / R18b extraction", () => {
     const s = extractFromText("Expérience\nDev — Acme\n2020 - 2021\nCompétences\nPython 2019 - 2020\nLangues\nAnglais\n");
     expect(s.experiences.map((e) => e.title)).toEqual(["Dev"]);
   });
+  it("test_R18_phone_in_brackets_is_complete_and_unusual_dates_are_read", () => {
+    expect(extractFromText("Jean Dupont\n(+33) 6.12.34.56.78\n").profile.phone).toBe("+33 6.12.34.56.78");
+    expect(extractFromText("Jean Dupont\n(+33) 6 12 34 56 78\n").profile.phone).toBe("+33 6 12 34 56 78");
+    const s = extractFromText(
+      ["EXPÉRIENCE", "Dev web – Acme", "été 2022 à l'automne 2023", "Stagiaire – Beta", "'19-'21", "Barman – Chez Paulo", "2018 / 2019", "Livreur – Zeta", "03.2017 – 05.2017"].join("\n"),
+    );
+    expect(s.experiences.map((e) => [e.title, e.startDate, e.endDate])).toEqual([
+      ["Dev web", "été 2022", "l'automne 2023"], ["Stagiaire", "'19", "'21"], ["Barman", "2018", "2019"], ["Livreur", "03.2017", "05.2017"],
+    ]);
+    const edu = extractFromText(["FORMATION", "Bac S – Lycée Montaigne", "promo 2018"].join("\n")).educations;
+    expect(edu).toHaveLength(1);
+    expect(edu[0]).toMatchObject({ title: "Bac S", endDate: null, startDate: "2018" });
+  });
+  it("test_R18_short_description_line_is_not_a_new_entry_and_name_is_found_below_a_sidebar", () => {
+    const s = extractFromText(
+      ["jean.dupont@mail.fr", "06 12 34 56 78", "COMPÉTENCES", "Python", "SQL", "Docker", "LANGUES", "Français", "Anglais", "Jean DUPONT", "EXPÉRIENCE", "Développeur web – Acme", "Septembre 2022 – Juin 2023", "API REST."].join("\n"),
+    );
+    expect(s.experiences).toHaveLength(1);
+    expect(s.experiences[0].description).toBe("API REST.");
+    expect(s.profile).toMatchObject({ firstName: "Jean", lastName: "Dupont" });
+    expect(s.languages.map((l) => l.title)).toEqual(["Français", "Anglais"]); // the name is not a language
+    // Not invented: a capitalised line far down that has nothing to do with the e-mail address is not a name.
+    const lines = ["x@y.fr", ...Array(9).fill("texte"), "Marie Curie"];
+    expect(extractFromText(lines.join("\n")).profile.firstName).toBeUndefined();
+  });
+  it("test_R48_import_tells_the_user_when_the_reading_was_weak", async () => {
+    const u = await signup();
+    const scan = await upload(u.token, await makePdf([]));
+    expect(scan.body.warnings).toEqual(["no_text"]);
+    const prose = await upload(u.token, await makePdf(["Bonjour, je cherche un stage.", "Mon mail est jean@mail.fr"]));
+    expect(prose.body.warnings).toEqual(["nothing_found"]);
+    const good = await upload(u.token, await makePdf(CV_LINES));
+    expect(good.body.warnings).toEqual([]);
+    const many = ["EXPÉRIENCE", ...Array.from({ length: 40 }, (_, i) => `Poste ${i} – Société ${i}\n${2000 + (i % 20)} – ${2001 + (i % 20)}`)];
+    const big = await upload(u.token, await makePdf(many.flatMap((l) => l.split("\n"))));
+    expect(big.body.suggestions.experiences).toHaveLength(30);
+    expect(big.body.warnings).toEqual(["entries_truncated"]);
+  });
   it("test_R18b_scan_without_text_gives_empty_proposals_not_an_error", async () => {
     const u = await signup();
     const r = await upload(u.token, await makePdf([]));

@@ -1,10 +1,17 @@
 // Options page: CV import (R17-R18), the lists behind the CV (R16), CV generation (R19).
 import {
-  ApiError, PROFILE_FIELDS, api, downloadFrom, h, uploadCv,
+  ApiError, PROFILE_FIELDS, api, type ImportWarning, downloadFrom, h, uploadCv,
   type AiStatus, type CvMeta, type Entry, type EntryKind, type EntrySuggestion, type ProfileKey, type Suggestions,
 } from "./api.js";
 
 import { aiErrorMessage, aiUsable } from "./ai.js";
+
+/** R48: shown under the import message. */
+const WARNING_TEXT: Record<ImportWarning, string> = {
+  no_text: "ce PDF ne contient aucun texte (scan ?), rien n'a pu être lu ; saisissez vos expériences à la main.",
+  nothing_found: "aucune expérience, formation ou compétence reconnue ; vérifiez les titres de sections ou saisissez-les à la main.",
+  entries_truncated: "30 entrées maximum par liste : les suivantes ont été ignorées.",
+};
 
 type Profile = Record<string, string | null>;
 const MAX_CV_BYTES = 5 * 1024 * 1024;
@@ -151,8 +158,10 @@ export async function cvView(profile: Profile, ai: AiStatus, refresh: (msg?: str
       if (f.size > MAX_CV_BYTES) return say(msg, "Fichier trop gros (5 Mo maximum).", "err");
       say(msg, "Analyse du CV…");
       try {
-        const { suggestions } = await uploadCv(f);
-        say(msg, "CV enregistré. Vérifiez les propositions ci-dessous.", "ok");
+        const { suggestions, warnings } = await uploadCv(f);
+        const notes = warnings.map((w) => WARNING_TEXT[w]);
+        if (notes.length) say(msg, `CV enregistré, mais : ${notes.join(" ")}`, "warn");
+        else say(msg, "CV enregistré. Vérifiez les propositions ci-dessous.", "ok");
         proposals.replaceChildren(suggestionsPanel(suggestions, profile, existing, (m) => void refresh(m)));
         showAiButton();
       } catch (e) { say(msg, describeError(e), "err"); }

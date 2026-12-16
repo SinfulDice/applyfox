@@ -27,7 +27,7 @@ export interface EntrySuggestion {
   description: string | null;
 }
 
-const MAX_ENTRIES = 30;
+export const MAX_ENTRIES = 30;
 const MAX_TEXT = 200_000;
 
 /** Lowercase, no accents, no decoration: used to compare headings. */
@@ -46,7 +46,8 @@ const GITHUB = /(?:https?:\/\/)?(?:www\.)?github\.com\/[\w-]+/i;
 const withScheme = (u: string) => (/^https?:\/\//i.test(u) ? u : `https://${u}`).replace(/[.,;]+$/, "");
 const digits = (s: string) => s.replace(/\D/g, "").length;
 
-function findPhone(text: string): string | undefined {
+function findPhone(rawText: string): string | undefined {
+  const text = rawText.replace(/\(\s*(\+\d{1,3}|00\d{2})\s*\)/g, "$1"); // "(+33) 6 12 ..." -> "+33 6 12 ..."
   for (const re of [PHONE_FR, PHONE_INTL]) {
     const m = re.exec(text);
     if (m && digits(m[0]) >= 9 && digits(m[0]) <= 15) return m[0].replace(/\s+/g, " ").trim();
@@ -94,11 +95,21 @@ const NAME_WORD = /^(?:\p{Lu}[\p{L}'’.-]*|(?:de|du|des|la|le|van|von|der|di|da
 const NAME_LINE = /^[\p{L}][\p{L}'’.-]*(?: [\p{L}][\p{L}'’.-]*){1,4}$/u;
 const titleCase = (w: string) => w.toLowerCase().replace(/(^|[-'’])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase());
 
+const flatLetters = (w: string) => w.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+
+/** Name in the first lines; failing that (two-column CV: the sidebar comes first), a line further down whose words are all in the e-mail address. */
 function findName(lines: string[], email?: string): { firstName: string; lastName: string } | undefined {
-  for (const line of lines.slice(0, 8)) {
+  const near = nameIn(lines.slice(0, 8), email, false);
+  if (near || !email) return near;
+  return nameIn(lines.slice(8, 40), email, true);
+}
+
+function nameIn(lines: string[], email: string | undefined, mustMatchEmail: boolean): { firstName: string; lastName: string } | undefined {
+  for (const line of lines) {
     if (!NAME_LINE.test(line) || JOB_WORDS.test(line) || sectionOf(line)) continue;
     const words = line.split(" ");
     if (!words.every((w) => NAME_WORD.test(w))) continue;
+    if (mustMatchEmail && !words.every((w) => flatLetters(email!.split("@")[0]).includes(flatLetters(w)))) continue;
     const isCaps = (w: string) => w.length > 1 && w === w.toUpperCase() && w !== w.toLowerCase();
     // "DUPONT Jean" / "Jean DUPONT": the capitalised words are the last name.
     const caps = words.filter(isCaps);
@@ -171,7 +182,7 @@ const HEADING_PREFIXES: Record<SectionKind, string[]> = {
 };
 const isCapitals = (line: string, maxWords = 6) => line === line.toUpperCase() && line !== line.toLowerCase() && !/\d/.test(line) && line.split(/\s+/).length <= maxWords;
 /** A title written in capitals (longer than a heading may be): "BTS SNIR – SYSTEME INFORMATIQUE NUMERIQUE ET RESEAUX". */
-const isCapsTitle = (line: string) => isCapitals(line, 12) && line.length >= 4 && !/[,;:/]/.test(line) && !isBullet(line);
+const isCapsTitle = (line: string) => isCapitals(line, 12) && line.length >= 4 && !/[,;:/]|\.$/.test(line) && !isBullet(line);
 
 function sectionOf(line: string): SectionKind | null {
   if (line.length > 45) return null;
@@ -190,11 +201,11 @@ function sectionOf(line: string): SectionKind | null {
 
 const MONTH =
   "janvier|janv|f[eé]vrier|f[eé]vr|f[eé]v|mars|avril|avr|mai|juin|juillet|juil|ao[uû]t|septembre|sept|sep|octobre|oct|novembre|nov|d[eé]cembre|d[eé]c|" +
-  "january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|october|november|december|dec";
+  "[eé]t[eé]|automne|hiver|printemps|summer|autumn|fall|winter|spring|january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|october|november|december|dec";
 const YEAR = "(?<!\\d)(?:19|20)\\d{2}(?!\\d)";
-const DATE = `(?:(?<!\\p{L})(?:${MONTH})\\.?\\s+)?${YEAR}|(?<!\\d)(?:0?[1-9]|1[0-2])\\s*[/.]\\s*(?:19|20)\\d{2}(?!\\d)`;
+const DATE = `(?:(?<!\\p{L})(?:l['’]?\\s*)?(?:${MONTH})\\.?\\s+)?${YEAR}|(?<![\\w])['’]\\d{2}(?!\\d)|(?<!\\d)(?:0?[1-9]|1[0-2])\\s*[/.]\\s*(?:19|20)\\d{2}(?!\\d)`;
 const PRESENT = "pr[eé]sent|present|actuel(?:le)?|aujourd[’']hui|ce jour|en cours|current|now|ongoing";
-const SEP = "(?:\\s*(?:-|‑|–|—|−|→)\\s*|\\s+(?:à|au|to|until)\\s+)";
+const SEP = "(?:\\s*(?:-|‑|–|—|−|→|/)\\s*|\\s+(?:à|au|to|until)\\s+)";
 const UNITS = "mois|semaines?|sem|ans?|jours?|months?|weeks?|years?";
 // "Depuis septembre 2026 (en cours)" and "2026, 3 mois" are common ways to write a period.
 const RANGE = new RegExp(`(${DATE})${SEP}(${DATE}|${PRESENT})|(?:depuis|since|from)\\s+(${DATE})(?:\\s*\\((${PRESENT})\\))?`, "iu");
@@ -213,7 +224,7 @@ function parseDateLine(line: string): DateLine | null {
   if (!m) return null;
   const before = line.slice(0, m.index);
   const after = line.slice(m.index + m[0].length);
-  const atStart = strip(before) === "";
+  const atStart = strip(before) === "" || /^(?:promo(?:tion)?|class of|obtenue? en|dipl[oô]m[eé]e? en)$/i.test(strip(before));
   // A lone year at the end of a sentence ("... en 2021") is prose, not a date line.
   // A remark in brackets may follow the date: "2024 – 2027 (entrée en 3e année)".
   const remark = /^\s*\(([^)]*)\)\s*$/.exec(after)?.[1].trim() || null;
@@ -440,6 +451,16 @@ function parseInterests(lines: string[]): EntrySuggestion[] {
 
 // ---------- entry point ----------
 
+/** R48: what the user should know about a weak import. Codes, shown in plain French by the extension. */
+export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated";
+export function importWarnings(rawText: string, s: Suggestion): ImportWarning[] {
+  if (!rawText.trim()) return ["no_text"];
+  const out: ImportWarning[] = [];
+  if (!s.experiences.length && !s.educations.length && !s.projects.length && !s.skills.length) out.push("nothing_found");
+  if ([s.experiences, s.educations, s.projects].some((l) => l.length >= MAX_ENTRIES)) out.push("entries_truncated");
+  return out;
+}
+
 export function extractFromText(rawText: string): Suggestion {
   const text = rawText.slice(0, MAX_TEXT).replace(/\f/g, "\n").replace(/\r/g, "");
   const lines = text.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim());
@@ -474,13 +495,16 @@ export function extractFromText(rawText: string): Suggestion {
   }
   const summary = sections.summary.map((l) => l.trim()).filter(Boolean).join(" ").replace(/\s+/g, " ").slice(0, 1500);
   if (summary) profile.summary = summary;
+  // Two-column CVs: the name, read after the sidebar, lands at the end of the last sidebar list. It is not a language.
+  const fullName = name ? norm(`${name.firstName} ${name.lastName}`) : null;
+  const notName = (e: EntrySuggestion) => norm(e.title) !== fullName && norm(e.title) !== (name ? norm(`${name.lastName} ${name.firstName}`) : null);
   return {
     profile,
     experiences: parseEntries(sections.experience, "experience"),
     educations: parseEntries(sections.education, "education"),
     projects: parseEntries(sections.project, "project"),
-    skills: parseSkills(sections.skill),
-    languages: parseLanguages(sections.language),
-    interests: parseInterests(sections.interest),
+    skills: parseSkills(sections.skill).filter(notName),
+    languages: parseLanguages(sections.language).filter(notName),
+    interests: parseInterests(sections.interest).filter(notName),
   };
 }

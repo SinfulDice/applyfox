@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
-import { extractFromText, type Suggestion } from "../cv/extract.js";
+import { extractFromText, importWarnings, type Suggestion } from "../cv/extract.js";
 import { generateCv } from "../cv/generate.js";
 import { buildFullCv, buildTailoredCv, httpError, type RenderCv } from "../cv/service.js";
 import { tailor } from "../cv/tailor.js";
@@ -66,12 +66,15 @@ export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, ai
       return reply.code(400).send({ error: "invalid_pdf" });
     }
     let suggestions: Suggestion;
+    let text: string;
     try {
-      suggestions = extractFromText(await pdfToText(pdf, "content"));
+      text = await pdfToText(pdf, "content");
+      suggestions = extractFromText(text);
       // Content order is the best guess; if it finds no experience or education, poppler's own reading order may.
       if (!suggestions.experiences.length && !suggestions.educations.length) {
-        const alt = extractFromText(await pdfToText(pdf, "reading"));
-        if (alt.experiences.length || alt.educations.length) suggestions = alt;
+        const readingText = await pdfToText(pdf, "reading");
+        const alt = extractFromText(readingText);
+        if (alt.experiences.length || alt.educations.length) { suggestions = alt; text = readingText; }
       }
     } catch (e) {
       if (e instanceof InvalidPdfError) return reply.code(400).send({ error: "invalid_pdf" });
@@ -82,7 +85,7 @@ export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, ai
       .values({ userId: req.userId, filename, mimeType: "application/pdf", data: pdf })
       .onConflictDoUpdate({ target: cvs.userId, set: { filename, mimeType: "application/pdf", data: pdf, createdAt: new Date() } });
     const [cv] = await db.select(cvMeta).from(cvs).where(eq(cvs.userId, req.userId));
-    return { cv, suggestions };
+    return { cv, suggestions, warnings: importWarnings(text, suggestions) };
   });
 
   app.get("/cv", async (req, reply) => {

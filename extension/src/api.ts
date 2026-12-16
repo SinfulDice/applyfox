@@ -75,7 +75,8 @@ export const downloadFrom = async (path: string, init?: RequestInit) => {
   await saveBlob(await res.blob(), nameOf(res, "cv.pdf"));
 };
 
-export const uploadCv = async (file: File): Promise<{ cv: CvMeta; suggestions: Suggestions }> =>
+export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated";
+export const uploadCv = async (file: File): Promise<{ cv: CvMeta; suggestions: Suggestions; warnings: ImportWarning[] }> =>
   (await apiFetch(`/cv?filename=${encodeURIComponent(file.name)}`, { method: "PUT", headers: { "content-type": "application/pdf" }, body: file })).json();
 
 /** The current CV as bytes, or null if there is none yet. */
