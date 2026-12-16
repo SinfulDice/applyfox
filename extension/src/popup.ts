@@ -4,7 +4,10 @@ import {
   api, downloadFrom, fetchCvFile, fetchTailoredCv, getToken, h, PROFILE_FIELDS,
 } from "./api.js";
 import type { FillData, FillReport } from "./fill.js";
-import { type TailorMemory, forgetMemory, loadMemory, minutesAgo, saveMemory, siteKey } from "./memory.js";
+import {
+  type CurrentApplication, type TailorMemory, forgetCurrentApplication, forgetMemory, loadCurrentApplication, loadMemory, minutesAgo,
+  saveCurrentApplication, saveMemory, siteKey,
+} from "./memory.js";
 
 const app = document.getElementById("app")!;
 type Profile = Record<string, string | null>;
@@ -44,6 +47,9 @@ async function mainView() {
   let applyShown = false;
   const site = siteOfTab();
   let memory: TailorMemory | null = site ? await loadMemory(site) : null; // R39: the last tailored CV for this site (2 h)
+  let current: CurrentApplication | null = site ? await loadCurrentApplication(site) : null; // R51: the application in progress on this site (2 h)
+  const currentBox = h("div");
+  let applyForm: { company: HTMLInputElement; title: HTMLInputElement; offerUrl: string } | null = null;
   const aiOn = aiUsable(await api<AiStatus>("/ai/status").catch(() => null)); // R43: configured, switched on, calls left
   let lastOffer: { title: string; titles: string[]; text: string } | null = null; // what was read on the page (R35)
   let offerInfo: Promise<OfferInfo | null> | null = null; // R45: the AI reads the offer once per popup
@@ -72,6 +78,7 @@ async function mainView() {
         showUnrecognized(report);
         await attachCurrentCv().catch(() => { cvStatus.className = "msg warn"; cvStatus.textContent = "Le CV n'a pas pu être joint."; });
         await ensureApply();
+        await saveDraft().catch(() => renderCurrent("error")); // R50: every "Remplir" keeps the draft up to date
       } catch (e) {
         setStatus(e instanceof ApiError ? "Erreur de l'API." : "Impossible d'accéder à la page.", "err");
       }
@@ -299,17 +306,32 @@ async function mainView() {
     await showApply();
   }
   async function showApply() {
-    const info = await sendToTab<{ company: string; title: string; url: string }>({ type: "pageInfo" });
-    const offerUrl = offerOverride?.url ?? info.url;
-    const company = h("input", { value: info.company });
-    const title = h("input", { value: (offerOverride?.title || info.title).slice(0, 300) });
+    // Which offer is this application for? (1) the one tailored in this popup, (2) the application in progress on this site (R51),
+    // (3) the offer the remembered tailored CV was made for (R39), (4) the page itself. The page is only read when needed.
+    const readPage = () => sendToTab<{ company: string; title: string; url: string }>({ type: "pageInfo" });
+    let offerUrl: string, companyName: string, titleText: string;
+    const usesCurrent = !!current && (!offerOverride || offerOverride.url === current.url);
+    if (usesCurrent) {
+      offerUrl = current!.url; companyName = current!.company; titleText = offerOverride?.title || current!.title;
+    } else if (offerOverride) {
+      const info = await readPage();
+      offerUrl = offerOverride.url; companyName = info.company; titleText = offerOverride.title || info.title;
+    } else if (memory) {
+      const info = await readPage();
+      offerUrl = memory.offerUrl; companyName = info.company; titleText = memory.offerTitle || info.title;
+    } else {
+      const info = await readPage();
+      offerUrl = info.url; companyName = info.company; titleText = info.title;
+    }
+    const company = h("input", { value: companyName });
+    const title = h("input", { value: titleText.slice(0, 300) });
     const msg = h("div", { className: "msg" });
     // R45: the AI reads the offer and proposes the company and the job title; what the user typed is never overwritten.
     const aiHint = h("div", { className: "ai-note" });
     let companyTyped = false, titleTyped = false;
     company.oninput = () => { companyTyped = true; };
     title.oninput = () => { titleTyped = true; };
-    if (aiOn) {
+    if (aiOn && !usesCurrent) { // on a later page of the same application the page is not the offer: the AI is not asked
       offerInfo ??= sendToTab<{ title: string; titles: string[]; text: string }>({ type: "offer" })
         .then((offer) => api<OfferInfo>("/ai/offer", "POST", offer)).catch(() => null);
       void offerInfo.then((found) => {
@@ -324,9 +346,14 @@ async function mainView() {
       onclick: async () => {
         button.disabled = true;
         try {
-          const answers = await sendToTab<{ fieldKey: string; value: string }[]>({ type: "collect" });
-          await api("/applications", "POST", { company: company.value, title: title.value, url: offerUrl, answers, ...(tailored ? { cv: tailored } : {}) }); // R40
-          msg.className = "msg ok"; msg.textContent = tailored ? "Candidature et CV adapté enregistrés." : "Candidature enregistrée.";
+          // R52: the draft already holds the answers of the earlier pages: a page without fields (confirmation) is fine.
+          const answers = await sendToTab<{ fieldKey: string; value: string }[]>({ type: "collect" }).catch(() => []);
+          const cv = tailored ?? (memory && memory.offerUrl === offerUrl ? memory.selection : null);
+          await api("/applications", "POST", { company: company.value, title: title.value, url: offerUrl, answers, ...(cv ? { cv } : {}) }); // R40, R52
+          msg.className = "msg ok"; msg.textContent = cv ? "Candidature et CV adapté enregistrés." : "Candidature enregistrée.";
+          current = { company: company.value.trim(), title: title.value.trim(), url: offerUrl, savedAt: Date.now() };
+          if (site) await saveCurrentApplication(site, current);
+          renderCurrent("applied");
           apps.replaceChildren(...(await applicationsList()));
         } catch (e) {
           button.disabled = false;
@@ -335,17 +362,55 @@ async function mainView() {
         }
       },
     });
+    applyForm = { company, title, offerUrl };
     applyBox.replaceChildren(h("h2", { textContent: "Enregistrer la candidature" }),
       h("label", { textContent: "Entreprise" }), company, h("label", { textContent: "Poste" }), title, aiHint, button, msg);
+  }
+
+  // R50: "Remplir" keeps a draft of the application; replaying it on the next pages of the form adds to it, never duplicates it.
+  async function saveDraft() {
+    if (!applyForm || !applyForm.company.value.trim() || !applyForm.title.value.trim()) return;
+    const collected = await sendToTab<{ fieldKey: string; value: string }[]>({ type: "collect" });
+    const answers = collected.filter((a) => a.value.trim() !== "");
+    const { company, title, offerUrl } = applyForm;
+    const saved = await api<{ id: string; status: string }>("/applications/draft", "PUT", { company: company.value.trim(), title: title.value.trim(), url: offerUrl, answers });
+    current = { company: company.value.trim(), title: title.value.trim(), url: offerUrl, savedAt: Date.now() };
+    if (site) await saveCurrentApplication(site, current);
+    renderCurrent(saved.status);
+    apps.replaceChildren(...(await applicationsList()));
+  }
+
+  // R51: what the next pages of this site will be attached to.
+  function renderCurrent(state: string) {
+    if (!current) { currentBox.replaceChildren(); return; }
+    const text = state === "applied" ? "Déjà postulée : « Remplir » ne modifie plus cette candidature."
+      : state === "error" ? "Brouillon non enregistré : vérifiez la connexion à l'API."
+      : state === "draft" ? "Brouillon enregistré. Les pages suivantes de ce site s'y ajoutent (2 heures)."
+      : "Les pages de ce site s'y ajoutent (2 heures).";
+    currentBox.replaceChildren(
+      h("h2", { textContent: "Candidature en cours" }),
+      h("p", { className: "title", textContent: `${current.company} — ${current.title}` }),
+      h("p", { className: state === "error" ? "msg warn" : "hint", textContent: text }),
+      h("button", {
+        textContent: "Autre offre",
+        title: "Oublier cette candidature : la prochaine page remplie sera une nouvelle offre",
+        onclick: async () => {
+          if (site) await forgetCurrentApplication(site);
+          current = null; offerOverride = null; tailored = null; applyForm = null; applyShown = false;
+          currentBox.replaceChildren(); applyBox.replaceChildren();
+        },
+      }),
+    );
   }
 
   const apps = h("div");
   apps.append(...(await applicationsList()));
   renderMemory();
+  if (current) { await ensureApply().catch(() => undefined); renderCurrent(""); } // R51: "J'ai postulé" is there as soon as the popup opens
   app.replaceChildren(
     h("div", { className: "actions" }, fill, h("button", { textContent: "Options", onclick: () => browser.runtime.openOptionsPage() })),
     h("div", { className: "actions second" }, tailorButton),
-    status, cvStatus, result, unrecognizedBox, memoryBox, tailorBox, applyBox, apps);
+    status, cvStatus, result, unrecognizedBox, memoryBox, tailorBox, currentBox, applyBox, apps);
 }
 
 async function init() {

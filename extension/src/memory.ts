@@ -16,7 +16,7 @@ export function siteKey(hostname: string): string {
   return parts.slice(compoundSuffix ? -3 : -2).join(".");
 }
 
-export const isFresh = (m: TailorMemory, now = Date.now()) => now - m.savedAt >= 0 && now - m.savedAt <= MEMORY_TTL_MS;
+export const isFresh = (m: { savedAt: number }, now = Date.now()) => now - m.savedAt >= 0 && now - m.savedAt <= MEMORY_TTL_MS;
 
 export function minutesAgo(m: TailorMemory, now = Date.now()): string {
   const min = Math.max(0, Math.round((now - m.savedAt) / 60_000));
@@ -39,6 +39,32 @@ export async function saveMemory(site: string, memory: TailorMemory) {
   store[site] = memory; // only the latest per site
   await browser.storage.local.set({ [KEY]: store });
 }
+// R51: the application in progress on a site (company, job title, offer URL), so that every page of a multi-page form
+// is attached to the same application. Same 2 hours; never the text of the offer.
+export interface CurrentApplication { company: string; title: string; url: string; savedAt: number }
+const APPLICATION_KEY = "currentApplication";
+type ApplicationStore = Record<string, CurrentApplication>;
+const readApplications = async (): Promise<ApplicationStore> =>
+  ((await browser.storage.local.get(APPLICATION_KEY))[APPLICATION_KEY] as ApplicationStore | undefined) ?? {};
+
+export async function loadCurrentApplication(site: string): Promise<CurrentApplication | null> {
+  const store = await readApplications();
+  const a = store[site];
+  if (a && isFresh(a)) return a;
+  if (a) { delete store[site]; await browser.storage.local.set({ [APPLICATION_KEY]: store }); }
+  return null;
+}
+export async function saveCurrentApplication(site: string, application: CurrentApplication) {
+  const store = await readApplications();
+  store[site] = application;
+  await browser.storage.local.set({ [APPLICATION_KEY]: store });
+}
+export async function forgetCurrentApplication(site: string) {
+  const store = await readApplications();
+  delete store[site];
+  await browser.storage.local.set({ [APPLICATION_KEY]: store });
+}
+
 export async function forgetMemory(site: string) {
   const store = await read();
   delete store[site];

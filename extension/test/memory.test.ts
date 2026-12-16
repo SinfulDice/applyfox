@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MEMORY_TTL_MS, forgetMemory, isFresh, loadMemory, minutesAgo, saveMemory, siteKey, type TailorMemory } from "../src/memory.js";
+import {
+  MEMORY_TTL_MS, forgetCurrentApplication, forgetMemory, isFresh, loadCurrentApplication, loadMemory, minutesAgo, saveCurrentApplication, saveMemory, siteKey,
+  type CurrentApplication, type TailorMemory,
+} from "../src/memory.js";
 
 const memory = (over: Partial<TailorMemory> = {}): TailorMemory => ({
   selection: { entryIds: ["a", "b"], jobTitle: "Développeur React" }, offerTitle: "Développeur React", offerUrl: "https://jobs.lever.co/acme/1", savedAt: Date.now(), ...over,
@@ -72,5 +75,30 @@ describe("R39 the tailored CV is remembered for 2 hours", () => {
   it("test_R35_R39_the_offer_text_is_never_stored_only_selection_title_and_url", async () => {
     await saveMemory("lever.co", memory());
     expect(Object.keys((store.tailorMemory as Record<string, object>)["lever.co"]).sort()).toEqual(["offerTitle", "offerUrl", "savedAt", "selection"]);
+  });
+});
+
+describe("R51 the application in progress is remembered per site", () => {
+  const application = (over: Partial<CurrentApplication> = {}): CurrentApplication => ({ company: "Acme", title: "Dev", url: "https://careers.acme.com/jobs/1", savedAt: Date.now(), ...over });
+  it("test_R51_every_page_of_a_site_finds_the_same_application_and_another_site_does_not", async () => {
+    await saveCurrentApplication(siteKey("careers.acme.com"), application());
+    expect(await loadCurrentApplication(siteKey("apply.acme.com"))).toMatchObject({ company: "Acme", url: "https://careers.acme.com/jobs/1" });
+    expect(await loadCurrentApplication(siteKey("jobs.other.com"))).toBeNull();
+  });
+  it("test_R51_it_expires_after_2_hours_and_the_expired_entry_is_dropped", async () => {
+    await saveCurrentApplication("acme.com", application({ savedAt: Date.now() - MEMORY_TTL_MS - 1000 }));
+    expect(await loadCurrentApplication("acme.com")).toBeNull();
+    expect((store.currentApplication as Record<string, unknown>)["acme.com"]).toBeUndefined();
+  });
+  it("test_R51_other_offer_forgets_it_and_the_tailored_cv_memory_is_left_alone", async () => {
+    await saveCurrentApplication("acme.com", application());
+    await saveMemory("acme.com", memory());
+    await forgetCurrentApplication("acme.com");
+    expect(await loadCurrentApplication("acme.com")).toBeNull();
+    expect(await loadMemory("acme.com")).not.toBeNull();
+  });
+  it("test_R51_only_the_company_the_title_and_the_url_are_kept", async () => {
+    await saveCurrentApplication("acme.com", application());
+    expect(Object.keys((store.currentApplication as Record<string, object>)["acme.com"]).sort()).toEqual(["company", "savedAt", "title", "url"]);
   });
 });
