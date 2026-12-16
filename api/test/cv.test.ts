@@ -1,7 +1,7 @@
 import PDFDocument from "pdfkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { extractFromText } from "../src/cv/extract.js";
+import { betterReading, extractFromText, importWarnings } from "../src/cv/extract.js";
 import { displayName } from "../src/cv/generate.js";
 import { pdfToText } from "../src/cv/pdftotext.js";
 import { createDb } from "../src/db/client.js";
@@ -310,6 +310,50 @@ describe("R18 / R18b extraction", () => {
     expect(s.experiences.map((e) => e.organization)).toEqual(["Acme Bourran (47320)", "Campus Saint-Gaudens (31800)"]);
     expect(s.experiences[0].title).toBe("STAGE de 2e année (6 semaines)");
   });
+  it("test_R53_name_written_on_two_lines_is_found_without_taking_a_city_for_a_name", () => {
+    const cv = (...head: string[]) => extractFromText([...head, "EXPÉRIENCE", "Dev web – Acme", "2022 – 2023"].join("\n")).profile;
+    expect(cv("Camille", "DURAND", "camille.durand@mail.fr")).toMatchObject({ firstName: "Camille", lastName: "Durand" });
+    expect(cv("MARTIN", "Léa", "lea.martin@mail.fr")).toMatchObject({ firstName: "Léa", lastName: "Martin" });
+    expect(cv("Hugo", "Berthonneau", "hb@mail.fr")).toMatchObject({ firstName: "Hugo", lastName: "Berthonneau" }); // the address does not hold the name, but the two first lines are one word each
+    expect(cv("Bordeaux", "FRANCE", "x@y.fr").firstName).toBeUndefined();
+    expect(cv("Paris", "France", "x@y.fr").firstName).toBeUndefined();
+  });
+  it("test_R53_qualified_capital_headings_open_their_section", () => {
+    const s = extractFromText(
+      ["RELATED EXPERIENCE", "Développeur web – Acme", "2022 – 2023", "ENGINEERING EXPERIENCE", "Stagiaire – Beta", "2021", "LANGUAGE SKILLS", "Français", "Anglais B2"].join("\n"),
+    );
+    expect(s.experiences.map((e) => e.title)).toEqual(["Développeur web", "Stagiaire"]);
+    expect(s.languages.map((l) => l.title)).toEqual(["Français", "Anglais"]);
+  });
+  it("test_R53_letter_spaced_headings_are_read_and_an_unknown_one_still_ends_the_previous_section", () => {
+    const s = extractFromText(
+      ["jean.dupont@mail.fr", "E X P E R I E N C E S", "Dev web – Acme", "2022 – 2023", "C O N TA C T", "07 00 00 00 00", "PA R C O U R S A C A D E M I Q U E", "Licence informatique – Université", "2019 – 2022", "T E R R A I N", "Ville de Pau"].join("\n"),
+    );
+    expect(s.experiences.map((e) => e.title)).toEqual(["Dev web"]);
+    expect(s.educations.map((e) => e.title)).toEqual(["Licence informatique"]);
+  });
+  it("test_R53_the_reading_that_finds_more_is_kept_and_a_tie_keeps_the_content_order", () => {
+    const withName = extractFromText(["Camille Durand", "camille@mail.fr", "EXPÉRIENCE", "Dev – Acme", "2022 – 2023"].join("\n"));
+    const noName = extractFromText(["camille@mail.fr", "EXPÉRIENCE", "Dev – Acme", "2022 – 2023", "Testeur – Beta", "2021"].join("\n"));
+    expect(betterReading(noName, withName)).toBe(withName); // the name outweighs one more entry
+    expect(betterReading(withName, noName)).toBe(withName);
+    const same = extractFromText(["Camille Durand", "camille@mail.fr", "EXPÉRIENCE", "Dev – Acme", "2022 – 2023"].join("\n"));
+    expect(betterReading(withName, same)).toBe(withName); // tie: content order
+    const empty = extractFromText("rien");
+    expect(betterReading(empty, withName)).toBe(withName);
+    expect(betterReading(withName, empty)).toBe(withName);
+  });
+  it("test_R53_a_phrase_made_of_single_letters_is_not_a_heading", () => {
+    const s = extractFromText(["EXPÉRIENCE", "Dev web – Acme", "2022 – 2023", "a b c d e f g"].join("\n"));
+    expect(s.experiences).toHaveLength(1);
+  });
+  it("test_R48_no_name_and_no_experience_warnings_only_when_something_else_was_read", () => {
+    const warn = (...l: string[]) => { const raw = l.join("\n"); return importWarnings(raw, extractFromText(raw)); };
+    expect(warn("jean@mail.fr", "FORMATION", "Licence – Université", "2019 – 2022")).toEqual(["no_name"]);
+    expect(warn("Jean Dupont", "jean@mail.fr", "FORMATION", "Licence – Université", "2019 – 2022", "Mon expérience en entreprise", "Dev – Acme")).toEqual(["no_experience"]);
+    expect(warn("Bonjour, je cherche un stage.")).toEqual(["nothing_found"]);
+    expect(warn("Jean Dupont", "jean@mail.fr", "FORMATION", "Licence – Université", "2019 – 2022")).toEqual([]);
+  });
   it("test_R18_short_description_line_is_not_a_new_entry_and_name_is_found_below_a_sidebar", () => {
     const s = extractFromText(
       ["jean.dupont@mail.fr", "06 12 34 56 78", "COMPÉTENCES", "Python", "SQL", "Docker", "LANGUES", "Français", "Anglais", "Jean DUPONT", "EXPÉRIENCE", "Développeur web – Acme", "Septembre 2022 – Juin 2023", "API REST."].join("\n"),
@@ -330,7 +374,7 @@ describe("R18 / R18b extraction", () => {
     expect(prose.body.warnings).toEqual(["nothing_found"]);
     const good = await upload(u.token, await makePdf(CV_LINES));
     expect(good.body.warnings).toEqual([]);
-    const many = ["EXPÉRIENCE", ...Array.from({ length: 40 }, (_, i) => `Poste ${i} – Société ${i}\n${2000 + (i % 20)} – ${2001 + (i % 20)}`)];
+    const many = ["Jean Dupont", "EXPÉRIENCE", ...Array.from({ length: 40 }, (_, i) => `Poste ${i} – Société ${i}\n${2000 + (i % 20)} – ${2001 + (i % 20)}`)];
     const big = await upload(u.token, await makePdf(many.flatMap((l) => l.split("\n"))));
     expect(big.body.suggestions.experiences).toHaveLength(30);
     expect(big.body.warnings).toEqual(["entries_truncated"]);

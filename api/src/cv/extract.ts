@@ -99,9 +99,30 @@ const flatLetters = (w: string) => w.normalize("NFD").replace(/[̀-ͯ]/g, "").to
 
 /** Name in the first lines; failing that (two-column CV: the sidebar comes first), a line further down whose words are all in the e-mail address. */
 function findName(lines: string[], email?: string): { firstName: string; lastName: string } | undefined {
-  const near = nameIn(lines.slice(0, 8), email, false);
+  const near = nameIn(lines.slice(0, 8), email, false) ?? nameOnTwoLines(lines, email);
   if (near || !email) return near;
   return nameIn(lines.slice(8, 40), email, true);
+}
+
+// R53: common places that look like a first/last name when they sit alone on a line.
+const PLACE_WORDS = new Set(
+  ["france", "paris", "lyon", "marseille", "toulouse", "bordeaux", "nantes", "lille", "nice", "rennes", "strasbourg", "montpellier", "grenoble", "pau", "tours", "dijon", "rouen",
+    "belgique", "suisse", "canada", "maroc", "tunisie", "espagne", "italie", "allemagne", "europe", "monde", "contact", "profil", "stage", "alternance", "etudiant", "etudiante", "curriculum", "vitae"],
+);
+const SINGLE_NAME = /^[\p{L}][\p{L}'’-]+$/u;
+
+/** R53: "Camille" then "DURAND" on two lines. On the first two lines of the CV; further down only if both words are in the e-mail address. */
+function nameOnTwoLines(lines: string[], email?: string): { firstName: string; lastName: string } | undefined {
+  const local = email ? flatLetters(email.split("@")[0]) : "";
+  for (let i = 0; i + 1 < Math.min(lines.length, 8); i++) {
+    const pair = [lines[i], lines[i + 1]];
+    if (!pair.every((w) => SINGLE_NAME.test(w) && NAME_WORD.test(w) && !JOB_WORDS.test(w) && !sectionOf(w) && !PLACE_WORDS.has(flatLetters(w)))) continue;
+    const inEmail = !!local && pair.every((w) => local.includes(flatLetters(w)));
+    if (i > 0 && !inEmail) continue;
+    const found = nameIn([pair.join(" ")], email, false);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function nameIn(lines: string[], email: string | undefined, mustMatchEmail: boolean): { firstName: string; lastName: string } | undefined {
@@ -184,6 +205,15 @@ const isCapitals = (line: string, maxWords = 6) => line === line.toUpperCase() &
 /** A title written in capitals (longer than a heading may be): "BTS SNIR – SYSTEME INFORMATIQUE NUMERIQUE ET RESEAUX". */
 const isCapsTitle = (line: string) => isCapitals(line, 12) && line.length >= 4 && !/[,;:/]|\.$/.test(line) && !isBullet(line);
 
+// R53: a qualifier in front ("RELATED EXPERIENCE", "ENGINEERING EXPERIENCE", "LANGUAGE SKILLS"). "language" comes before "skill".
+const HEADING_SUFFIXES: [SectionKind, string[]][] = [
+  ["language", ["language skills", "languages", "langues"]],
+  ["experience", ["experience", "experiences"]],
+  ["education", ["education", "formation", "formations"]],
+  ["project", ["projects", "projets"]],
+  ["skill", ["skills", "competences"]],
+];
+
 function sectionOf(line: string): SectionKind | null {
   if (line.length > 45) return null;
   const n = norm(line);
@@ -193,8 +223,24 @@ function sectionOf(line: string): SectionKind | null {
     for (const kind of SECTION_KINDS) {
       if (HEADING_PREFIXES[kind].some((p) => n === p || n.startsWith(`${p} `) || n.startsWith(`${p}'`))) return kind;
     }
+    if (isCapitals(line, 4)) for (const [kind, ends] of HEADING_SUFFIXES) if (ends.some((e) => ` ${n}`.endsWith(` ${e}`))) return kind;
   }
   return null;
+}
+
+const flatKey = (s: string) => norm(s).replace(/[ ']/g, "");
+/** R53: "C O N TA C T" (letters spaced out, fully or partly) gives "CONTACT"; anything else gives null. */
+function spacedHeading(line: string): string | null {
+  const t = line.split(" ");
+  if (t.length < 4 || line.length > 70 || !t.every((w) => /^[A-ZÀ-Ý]{1,2}$/.test(w))) return null;
+  return t.filter((w) => w.length === 1).length * 2 >= t.length ? t.join("") : null;
+}
+/** The section a letter-spaced heading opens. An unknown one still opens "other": it ends the previous section. */
+function spacedSection(letters: string): SectionKind {
+  const flat = flatKey(letters);
+  for (const kind of SECTION_KINDS) if (HEADINGS[kind].some((h) => flatKey(h) === flat)) return kind;
+  for (const kind of SECTION_KINDS) if (HEADING_PREFIXES[kind].some((p) => flat.startsWith(flatKey(p)))) return kind;
+  return "other";
 }
 
 // ---------- dates ----------
@@ -457,14 +503,28 @@ function parseInterests(lines: string[]): EntrySuggestion[] {
 // ---------- entry point ----------
 
 /** R48: what the user should know about a weak import. Codes, shown in plain French by the extension. */
-export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated";
+export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated" | "no_name" | "no_experience";
 export function importWarnings(rawText: string, s: Suggestion): ImportWarning[] {
   if (!rawText.trim()) return ["no_text"];
   const out: ImportWarning[] = [];
   if (!s.experiences.length && !s.educations.length && !s.projects.length && !s.skills.length) out.push("nothing_found");
   if ([s.experiences, s.educations, s.projects].some((l) => l.length >= MAX_ENTRIES)) out.push("entries_truncated");
+  if (!out.includes("nothing_found")) {
+    if (!s.profile.firstName && !s.profile.lastName) out.push("no_name");
+    // A short line about "expérience" or "stage" that no section picked up: a heading was probably not recognised.
+    const talksAboutIt = rawText.split("\n").some((l) => l.trim().length > 0 && l.trim().length <= 45 && /exp[eé]rience|stage/i.test(l));
+    if (!s.experiences.length && talksAboutIt) out.push("no_experience");
+  }
   return out;
 }
+
+/** R53: how much was understood. Used to choose between the two text orders of the same PDF. */
+function importScore(s: Suggestion): number {
+  const dated = [...s.experiences, ...s.educations, ...s.projects].filter((e) => e.startDate || e.endDate).length;
+  return (s.profile.firstName && s.profile.lastName ? 3 : 0) + Math.min(dated, 12) + (s.experiences.length ? 2 : 0) + (s.educations.length ? 2 : 0) + (s.skills.length ? 1 : 0) + (s.languages.length ? 1 : 0);
+}
+/** The reading order replaces the content order only when it understood strictly more. */
+export const betterReading = (content: Suggestion, reading: Suggestion): Suggestion => (importScore(reading) > importScore(content) ? reading : content);
 
 export function extractFromText(rawText: string): Suggestion {
   const text = rawText.slice(0, MAX_TEXT).replace(/\f/g, "\n").replace(/\r/g, "");
@@ -492,7 +552,8 @@ export function extractFromText(rawText: string): Suggestion {
   let current: SectionKind | null = null;
   for (const line of lines) {
     if (HEADING_SUFFIX.test(line) && isCapitals(line)) continue; // second half of a heading wrapped by Word ("COMPETENCES" ... "PROFESSIONNELLES")
-    const kind = sectionOf(line);
+    const spaced = spacedHeading(line);
+    const kind = spaced ? spacedSection(spaced) : sectionOf(line);
     // "Outils" is a category of the skills list, not a new section, when it appears inside "Compétences".
     const category = current === "skill" && kind === "other" && SKILL_CATEGORIES.has(norm(line));
     if (kind && !category) { current = kind; continue; }

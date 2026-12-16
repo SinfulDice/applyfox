@@ -11,6 +11,8 @@ const WARNING_TEXT: Record<ImportWarning, string> = {
   no_text: "ce PDF ne contient aucun texte (scan ?), rien n'a pu être lu ; saisissez vos expériences à la main.",
   nothing_found: "aucune expérience, formation ou compétence reconnue ; vérifiez les titres de sections ou saisissez-les à la main.",
   entries_truncated: "30 entrées maximum par liste : les suivantes ont été ignorées.",
+  no_name: "nom et prénom non trouvés ; remplissez-les dans l'onglet Profil.",
+  no_experience: "aucune expérience reconnue, alors que le CV semble en parler ; un titre de section n'a peut-être pas été compris, ajoutez-les à la main.",
 };
 
 type Profile = Record<string, string | null>;

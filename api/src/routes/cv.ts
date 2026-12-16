@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
-import { extractFromText, importWarnings, type Suggestion } from "../cv/extract.js";
+import { betterReading, extractFromText, importWarnings, type Suggestion } from "../cv/extract.js";
 import { generateCv } from "../cv/generate.js";
 import { buildFullCv, buildTailoredCv, httpError, type RenderCv } from "../cv/service.js";
 import { tailor } from "../cv/tailor.js";
@@ -70,12 +70,10 @@ export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, ai
     try {
       text = await pdfToText(pdf, "content");
       suggestions = extractFromText(text);
-      // Content order is the best guess; if it finds no experience or education, poppler's own reading order may.
-      if (!suggestions.experiences.length && !suggestions.educations.length) {
-        const readingText = await pdfToText(pdf, "reading");
-        const alt = extractFromText(readingText);
-        if (alt.experiences.length || alt.educations.length) { suggestions = alt; text = readingText; }
-      }
+      // Content order is the best guess; poppler's own reading order replaces it only if it understood more (R53).
+      const readingText = await pdfToText(pdf, "reading");
+      const alt = extractFromText(readingText);
+      if (betterReading(suggestions, alt) === alt) { suggestions = alt; text = readingText; }
     } catch (e) {
       if (e instanceof InvalidPdfError) return reply.code(400).send({ error: "invalid_pdf" });
       throw e;

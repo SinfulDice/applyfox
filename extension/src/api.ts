@@ -90,7 +90,7 @@ export const downloadFrom = async (path: string, init?: RequestInit) => {
   return saveBlob(await res.blob(), nameOf(res, "cv.pdf"));
 };
 
-export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated";
+export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated" | "no_name" | "no_experience";
 export const uploadCv = async (file: File): Promise<{ cv: CvMeta; suggestions: Suggestions; warnings: ImportWarning[] }> =>
   (await apiFetch(`/cv?filename=${encodeURIComponent(file.name)}`, { method: "PUT", headers: { "content-type": "application/pdf" }, body: file })).json();
 
