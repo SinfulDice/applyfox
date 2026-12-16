@@ -1,6 +1,23 @@
 # Oral du jeudi 17/12/2026 (15 h–17 h)
 
-Source : `consignes/sujet.md` (copie du Notion du 2026-12-15). **Le sujet ne décrit ni la durée par élève ni le déroulé** ; il dit seulement ce que l'on te fera vérifier (colonne « Comment le vérifier ? »). Relire la page Notion ce soir pour voir si elle a changé.
+Source : `consignes/sujet.md` (copie complète du Notion, 2026-12-16 ; la copie du 15/12 s'arrêtait aux transactions). Pas de durée par élève dans le sujet.
+
+## Déroulé demandé par le sujet (« Présentation orale »)
+1. **Démonstration complète à partir d'une action de l'utilisateur** : par exemple « Remplir » puis « J'ai postulé » sur une offre HelloWork. Dérouler le chemin : extension → API (Fastify, Zod) → PostgreSQL.
+2. **Architecture** (extension, API, base, Docker Compose) et **modèle relationnel** : `docs/explications/schema-de-la-base.md` (diagramme à montrer).
+3. **Persistance, sécurité, intégrité** : les 5 démos du tableau ci-dessous.
+4. **Tests, brièvement** : au moins un test par règle de la SPEC, avec le numéro de la règle dans le nom (`test_R12_…`), écrits avant le code ; on ne change pas le résultat attendu pour faire passer le code. Exemple « dans le bon ordre » du sujet : nos tests vérifient les valeurs et l'ordre (positions des entrées du CV, contenu des réponses), pas seulement un nombre de lignes.
+5. **Méthode de travail avec l'IA** : SPEC numérotée validée avant le code (`docs/SPEC.md`), état et tâches dans `docs/CURRENTS.md`, consignes à l'agent dans `AGENTS.md` et `CLAUDE.md` : un nouvel agent reprend sans lire les conversations.
+6. **Réponses aux imprévus** (« événements aléatoires ») : à compléter par Pierre-Antoine, je ne les connais pas.
+7. **« Chacun doit pouvoir expliquer l'ensemble des choix »** : relire les fiches de `docs/explications/` (pourquoi PostgreSQL, Drizzle, argon2id, transaction pour R28, rôle `api_user`…).
+
+## Livrables du sujet : état
+| Livrable | État |
+|---|---|
+| Code, tests, Compose, scripts d'init de la BDD | présents (`api/`, `extension/`, `compose.yaml`, `docker/db-init/`) |
+| Schéma relationnel | `docs/explications/schema-de-la-base.md` (lié depuis le README) |
+| README (configuration, lancement, installation de l'extension, tests, configuration sans secrets) | présent ; **`.env.example` : ajouter les trois lignes IA** |
+| Documents de travail avec l'IA | `docs/SPEC.md`, `docs/CURRENTS.md`, `AGENTS.md`, `docs/verifications.md` |
 
 ## Ce qu'on te demandera de montrer, dans l'ordre du sujet
 | # | Critère du sujet | Démo | Où |
