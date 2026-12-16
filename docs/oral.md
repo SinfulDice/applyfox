@@ -52,6 +52,11 @@ Les offres ferment : si un lien est mort, la fiche `docs/ats-survey.md` donne la
 | Personio | https://personio.jobs.personio.de/job/2919702/apply?display=en | prénom, nom, e-mail, téléphone, LinkedIn, date de début |
 | Breezy | https://blenderbox.breezy.hr/p/11b55c4e2019-python-technical-architect/apply | nom complet, e-mail, téléphone |
 
+### Autres ATS vérifiés (identité remplie) : 11 de plus
+Jobvite https://jobs.jobvite.com/snainternational/job/o7VNAfw9/apply · Homerun https://kyutai.homerun.co/technical-staff/en/apply?&step=1 · Manatal https://careers-page.com/eks/job/636Y694W/apply · Paylocity https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4654444 · JobAffinity (France) https://jobaffinity.fr/apply/3cp0041qqc1ecpe7ti · JobScore https://careers.jobscore.com/apply_flow/standard_applications/apply?job_id=bJyeHy7vjerlQ3TKZDmJyz · CareerPlug https://ladybirdtaco.careerplug.com/jobs/1411087/apps/new · Recruiterflow https://recruiterflow.com/recruitingfromscratch/jobs/3581 · TalentLyft https://inetec.talentlyft.com/jobs/field-service-associate-cjcw · Jobsoid https://alpha-space.jobsoid.com/j/137091/document-processing-clerk · Pinpoint https://workwithus.pinpointhq.com/en/postings/6fc547ee-7139-41eb-92c8-add28d89e8c5/applications/new
+
+**Bilan à annoncer : 39 ATS visités, 19 vérifiés** (8 ATS de la première série + ces 11). Détail des 20 autres dans `docs/ats-survey.md` : compte obligatoire (Workday, Cornerstone, Avature, UKG, Taleo), accès bloqué (iCIMS, SmartRecruiters), page sans formulaire visible (11 ATS), iframe (Comeet), étiquettes non reliées (Gem).
+
 ## Ce qu'il faut dire honnêtement
 - **Non vérifiés** : SmartRecruiters (captcha anti-robot et composants web), Join, Pinpoint et Recruitee (formulaire après un clic), Rippling (accès refusé).
 - **Limite connue qui échoue** : Greenhouse intégré dans le site de l'entreprise (Datadog, MongoDB) : le formulaire est dans une iframe d'une autre origine, l'extension n'y entre pas (0 champ). Piste : injecter aussi dans les iframes, avec la permission de leur origine.

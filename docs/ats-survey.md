@@ -29,7 +29,37 @@ Troisième passe (2026-12-16, soir) : Lever (+2 sites : 8 champs remplis chacun)
 
 Bilan : 12 ATS visités (35 pages), identité remplie sur 8 ATS et 19 sites. Identité remplie sur 8 : Lever, Workable (2 sites), Greenhouse (4 sites), Teamtailor, Personio, Ashby (2 sites), Breezy en automatique, et HelloWork à la main. Non vérifiés : SmartRecruiters (captcha, shadow DOM), Join (clic nécessaire), Pinpoint (offre fermée). Le contrôle ne couvre pas la pièce jointe du CV (R24) ni les listes déroulantes personnalisées (React-select : champs « sans nom »).
 
+## Campagne élargie (2026-12-16, soir) : 39 ATS visités
+Pages trouvées par recherche sur le domaine de l'ATS (offres ouvertes), chargées dans Firefox headless, faux profil. Quand le formulaire ne s'affiche qu'après « Postuler », le test suit ce lien (navigation, rien n'est envoyé). Total : 39 ATS visités, **19 avec le formulaire de candidature rempli** (8 de la première série + 11 nouveaux).
+
+**Fonctionnent (identité remplie sur le formulaire de candidature)**
+| ATS | Page testée | Remplis |
+|---|---|---|
+| Jobvite | https://jobs.jobvite.com/snainternational/job/o7VNAfw9/apply | prénom, nom, e-mail, téléphone |
+| Homerun | https://kyutai.homerun.co/technical-staff/en/apply?&step=1 | prénom, nom, e-mail, LinkedIn, site |
+| Manatal | https://careers-page.com/eks/job/636Y694W/apply | nom complet, e-mail, téléphone |
+| Paylocity | https://recruiting.paylocity.com/Recruiting/Jobs/Apply/4654444 | prénom, nom, e-mail, téléphone, ville, LinkedIn |
+| JobAffinity (France) | https://jobaffinity.fr/apply/3cp0041qqc1ecpe7ti | prénom, nom, e-mail, téléphone, ville |
+| JobScore | https://careers.jobscore.com/apply_flow/standard_applications/apply?job_id=bJyeHy7vjerlQ3TKZDmJyz | prénom, nom, e-mail, ville, LinkedIn, site |
+| CareerPlug | https://ladybirdtaco.careerplug.com/jobs/1411087/apps/new | prénom, nom, e-mail, téléphone, ville |
+| Recruiterflow | https://recruiterflow.com/recruitingfromscratch/jobs/3581 | prénom, nom, e-mail, téléphone, ville, LinkedIn, disponibilité |
+| TalentLyft | https://inetec.talentlyft.com/jobs/field-service-associate-cjcw | prénom, nom, e-mail, téléphone |
+| Jobsoid | https://alpha-space.jobsoid.com/j/137091/document-processing-clerk | prénom, nom, e-mail, téléphone |
+| Pinpoint | https://workwithus.pinpointhq.com/en/postings/6fc547ee-7139-41eb-92c8-add28d89e8c5/applications/new | prénom, nom, e-mail, téléphone, LinkedIn |
+
+**Ne fonctionnent pas, ou non vérifiés (20)**
+| Cause | ATS |
+|---|---|
+| Compte obligatoire avant le formulaire | Workday, Cornerstone, Avature, UKG (UltiPro), Taleo (seul le formulaire d'inscription se remplit) |
+| Accès bloqué par le site | iCIMS (erreur), SmartRecruiters (captcha) |
+| Page sans formulaire visible (application JavaScript ou clic sur un bouton) | BambooHR, JazzHR, Freshteam, Jobylon, Paycor, Flatchr, Join, Recruitee, Occupop, ReachMee, Softgarden |
+| Formulaire dans une iframe d'une autre origine | Comeet (et Greenhouse intégré dans un site d'entreprise) |
+| Champs sans étiquette lisible | Gem : 8 champs, aucun reconnu (étiquettes non reliées aux champs) |
+
+Rippling a refusé l'accès (403) : non compté.
+
 ## Pistes d'amélioration (par ordre de rapport utilité / risque)
+0. **Champs sans étiquette liée** (Gem) : retrouver le texte du champ par le voisinage (texte précédent, `aria-label`, `placeholder`).
 1. **Pays** : demandé sur tous les Greenhouse, sur Workable et sur le profil HelloWork, absent du profil. Demande une colonne `users.country` (migration 0005), le champ dans les options et le mot-clé `pays|country` dans `fill.ts`.
 2. **Compte « à compléter » trop gonflé** : les listes déroulantes React (Greenhouse, Ashby) laissent des champs « sans nom » qui doublent chaque question (18 non reconnus sur GitLab, dont la moitié). Les ignorer rendrait le compteur honnête. Risque faible.
 3. **Formulaires dans une iframe** (sites carrières qui intègrent Greenhouse, Lever…) : `executeScript` n'injecte que dans la page principale ; il faudrait `allFrames` et la permission de chaque origine d'iframe (R27).
