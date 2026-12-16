@@ -20,15 +20,11 @@ Les offres ferment : prendre une offre ouverte (API publique de l'ATS, ou la pag
 | Personio | 1 | prénom, nom, e-mail, téléphone, LinkedIn, date de début | niveaux de langue, droit de travail | bon |
 | Ashby (Ramp) | 1 | e-mail, téléphone, LinkedIn ; **« Legal Name » corrigé** pendant l'essai | questions ouvertes | bon après correction |
 | SmartRecruiters | 2 | rien | tout | **non vérifié** : la page de l'offre n'expose aucun champ ; le formulaire s'ouvre dans une autre appli |
-| HelloWork | 1 | rien | — | **non vérifié** : « Postuler » demande une connexion ou la création d'un compte ; à tester à la main avec ton compte |
+| HelloWork | 1 | formulaire de candidature rempli et CV adapté à l'offre (constat de Pierre-Antoine, connecté, 2026-12-16) | non détaillé : pas de capture de la popup | **vérifié à la main**, sans le détail champ par champ. Sans compte, « Postuler » renvoie à la connexion : impossible à rejouer en automatique |
 
-Bilan : 8 ATS visités, 6 avec un vrai formulaire essayé (11 pages), 2 non vérifiés. Le contrôle ne couvre pas la pièce jointe du CV (R24) ni les listes déroulantes personnalisées (React-select : champs « sans nom »).
+Bilan : 8 ATS visités, 6 avec un vrai formulaire essayé en automatique (11 pages), HelloWork vérifié à la main, SmartRecruiters non vérifié. Le contrôle ne couvre pas la pièce jointe du CV (R24) ni les listes déroulantes personnalisées (React-select : champs « sans nom »).
 
 ## Limites constatées
 - **Questions ouvertes et listes personnalisées** : jamais remplies sans R25 (mémoire par site) ou R46 (IA).
 - **Pays, code postal, titre (« headline »)** : absents du profil, donc jamais remplis.
-- **HelloWork** : le formulaire n'est visible qu'une fois connecté. Si le site envoie vers l'ATS de l'employeur, c'est cet ATS qui compte.
-
-## À faire à la main (Pierre-Antoine)
-1. Te connecter à HelloWork, ouvrir une offre, cliquer « Postuler », puis « Remplir » dans la popup sans envoyer : noter ce qui est rempli.
-2. Même essai sur une offre qui renvoie vers un site d'entreprise.
+- **HelloWork** : le formulaire n'est visible qu'une fois connecté. Les pages « Mon profil » (expériences, formations, compétences, langues) ne sont pas prises en charge : leurs champs se remplissent depuis les listes du CV, que « Remplir » ne connaît pas ; sur « Ajouter une expérience », « Intitulé du poste » et « Date de début » seraient confondus avec le poste recherché et la disponibilité.

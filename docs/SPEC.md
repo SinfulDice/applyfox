@@ -93,6 +93,7 @@ Postuler presque en un clic : l'extension Firefox remplit le formulaire de candi
 - Lettre de motivation par IA, brouillons de réponses aux questions ouvertes, traduction du CV, préparation d'entretien.
 - Statistiques des candidatures (taux de réponse, délais).
 - Version Chrome.
+- Remplir le profil HelloWork (expériences, formations, compétences, langues) à partir des listes du CV.
 - Ajout au portfolio.
 
 ## Hors périmètre

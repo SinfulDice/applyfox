@@ -13,7 +13,7 @@ v1 fonctionnelle et testée : base, Compose, API, extension, CV (import, listes,
 
 ## TODO
 
-- [ ] Tester HelloWork à la main, connecté (le formulaire n'est pas visible sans compte) : voir [ats-survey.md](ats-survey.md#à-faire-à-la-main-pierre-antoine). Choisir l'ATS cible : Lever, Workable, Greenhouse, Teamtailor et Personio fonctionnent déjà.
+- [ ] Choisir l'ATS cible : HelloWork vérifié à la main le 2026-12-16 (formulaire rempli, CV adapté), Lever, Workable, Greenhouse, Teamtailor et Personio fonctionnent en automatique : [ats-survey.md](ats-survey.md).
 - [ ] Ajouter à `.env.example` les trois lignes `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (valeurs vides pour la clé et le modèle).
 
 ## VALIDATIONS
