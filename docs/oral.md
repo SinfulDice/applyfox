@@ -44,16 +44,17 @@ Les offres ferment : si un lien est mort, la fiche `docs/ats-survey.md` donne la
 | ATS | Lien de l'offre (formulaire) | Ce qui se remplit |
 |---|---|---|
 | HelloWork | https://www.hellowork.com/fr-fr/emplois/86336944.html (connecté, bouton « Postuler ») | formulaire de candidature + CV adapté (vérifié à la main) |
-| Lever | https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd/apply | nom complet, e-mail, téléphone, ville, LinkedIn, GitHub, portfolio |
-| Greenhouse | https://job-boards.greenhouse.io/anthropic/jobs/5456619008 · https://job-boards.greenhouse.io/discord/jobs/8945798002 · https://job-boards.greenhouse.io/figma/jobs/6280374004 · https://job-boards.greenhouse.io/gitlab/jobs/8955474002 | prénom, nom, e-mail, téléphone, ville, LinkedIn, site |
-| Workable | https://apply.workable.com/blueground/j/DF694D45CA/apply/ · https://apply.workable.com/huggingface/j/2F83B48969/apply/ | prénom, nom, e-mail, téléphone, ville, liens |
-| Ashby | https://jobs.ashbyhq.com/ramp/34413f8d-26bf-4bbc-8ade-eb309a0e2245/application · https://jobs.ashbyhq.com/notion/939da8ac-3f55-4e23-8b13-ed4867a8f4e0/application | nom, e-mail, téléphone, LinkedIn |
+| Lever | https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd/apply · https://jobs.lever.co/gohighlevel/2dc54e0c-7a0b-420f-9f36-1a0d91a92c92/apply · https://jobs.lever.co/jumpcloud/af1484dc-9751-4da2-9536-38e34bf6e588/apply | nom complet, e-mail, téléphone, ville, LinkedIn, GitHub, portfolio |
+| Greenhouse | https://job-boards.greenhouse.io/anthropic/jobs/5456619008 · https://job-boards.greenhouse.io/discord/jobs/8945798002 · https://job-boards.greenhouse.io/figma/jobs/6280374004 · https://job-boards.greenhouse.io/gitlab/jobs/8955474002 · https://boards.greenhouse.io/cloudflare/jobs/8420352 | prénom, nom, e-mail, téléphone, ville, LinkedIn, site |
+| Workable | https://apply.workable.com/blueground/j/DF694D45CA/apply/ · https://apply.workable.com/huggingface/j/2F83B48969/apply/ · https://apply.workable.com/j/360FFD7151/apply | prénom, nom, e-mail, téléphone, ville, liens |
+| Ashby | https://jobs.ashbyhq.com/ramp/34413f8d-26bf-4bbc-8ade-eb309a0e2245/application · https://jobs.ashbyhq.com/notion/939da8ac-3f55-4e23-8b13-ed4867a8f4e0/application · https://jobs.ashbyhq.com/openai/8fb1615c-34bf-47c4-a1d1-b7b2f836bbd3/application · https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff/application | nom, e-mail, téléphone, LinkedIn |
 | Teamtailor | https://career.teamtailor.com/jobs/8845258-sales-development-representative-north-america/applications/new | prénom, nom, e-mail, téléphone, adresse |
 | Personio | https://personio.jobs.personio.de/job/2919702/apply?display=en | prénom, nom, e-mail, téléphone, LinkedIn, date de début |
 | Breezy | https://blenderbox.breezy.hr/p/11b55c4e2019-python-technical-architect/apply | nom complet, e-mail, téléphone |
 
 ## Ce qu'il faut dire honnêtement
-- **Non vérifiés** : SmartRecruiters (captcha anti-robot et composants web), Join (formulaire après un clic), Pinpoint (offre fermée).
+- **Non vérifiés** : SmartRecruiters (captcha anti-robot et composants web), Join, Pinpoint et Recruitee (formulaire après un clic), Rippling (accès refusé).
+- **Limite connue qui échoue** : Greenhouse intégré dans le site de l'entreprise (Datadog, MongoDB) : le formulaire est dans une iframe d'une autre origine, l'extension n'y entre pas (0 champ). Piste : injecter aussi dans les iframes, avec la permission de leur origine.
 - **Jamais remplis** : questions ouvertes, listes déroulantes personnalisées, pays (absent du profil) ; l'IA optionnelle (R46) et la mémoire par site (R25) répondent à une partie.
 - **Pistes** : pays, compteur « à compléter », iframes, shadow DOM : `docs/ats-survey.md`.
 - Extraction du CV par règles : limites connues (scans, titres de sections inventés, dates exotiques) ; l'utilisateur valide toujours, des avertissements s'affichent (R48) ; l'IA optionnelle (R47) améliore.
