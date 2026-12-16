@@ -183,6 +183,8 @@ const HEADINGS: Record<SectionKind, string[]> = {
   summary: ["profil", "profile", "summary", "professional summary", "a propos", "about", "about me", "a propos de moi", "presentation", "objectif", "objective"],
   other: [
     "resume", "certifications", "contact", "contacts", "coordonnees", "references", "informations", "informations personnelles",
+    "honors awards", "honors and awards", "awards", "awards and honors", "honors", "writing", "presentations", "talks", "open source", "extracurricular activities",
+    "extracurricular", "activities", "publications", "volunteer", "volunteering", "distinctions", "prix", "conferences",
     "benevolat", "vie associative", "atouts", "outils", "logiciels", "qualites", "savoir etre", "soft skills", "permis",
   ],
 };
@@ -365,6 +367,7 @@ function parseEntries(rawLines: string[], kind: "experience" | "education" | "pr
   // "title then date" (before) or "date then title" (after); the first entry tells which one it is.
   let layout: "before" | "after" | null = null;
   let beforeHeaderSize = 1;
+  let companyFirstLayout = false; // R53: "Company, City" then "Position  dates" (the company line follows the previous entry's bullets)
   const start = (): Draft => {
     cur = { capsTitle: false, header: [], start: null, end: null, desc: [], notes: [], dateFirst: false };
     drafts.push(cur);
@@ -381,7 +384,15 @@ function parseEntries(rawLines: string[], kind: "experience" | "education" | "pr
       const attach =
         cur && !closed && cur.start === null && cur.desc.length === 0 && cur.header.length > 0 &&
         (date.rest === "" || (cur.header.length === 1 && split(cur.header).organization === null));
-      if (attach) {
+      // R53: "Company City, Country" on one line, "Position  Sep. 2023 - Mar. 2024" on the next (Awesome-CV and many English CVs).
+      const companyFirst =
+        !attach && kind !== "education" && !!date.rest && !!cur && !closed && cur.start === null && cur.desc.length === 0 && cur.header.length === 1 &&
+        !isBullet(cur.header[0]) && cur.header[0].length <= 80;
+      if (companyFirst) {
+        cur!.header.unshift(date.rest);
+        layout ??= "after";
+        companyFirstLayout = true;
+      } else if (attach) {
         if (date.rest) cur!.header.push(date.rest);
         if (layout === null) { layout = "before"; beforeHeaderSize = cur!.header.length; }
       } else {
@@ -394,6 +405,16 @@ function parseEntries(rawLines: string[], kind: "experience" | "education" | "pr
             const last = prev.desc[prev.desc.length - 1];
             if (isBullet(last) || last.length > 80 || /[.;:!?]$/.test(last)) break;
             taken.unshift(prev.desc.pop()!);
+          }
+        }
+        if (companyFirstLayout && date.rest && prev && prev.desc.length) {
+          const last = prev.desc[prev.desc.length - 1];
+          if (!isBullet(last) && last.length <= 80 && !/[.;:!?]$/.test(last)) {
+            cur!.header.push(date.rest, prev.desc.pop()!);
+            cur!.start = date.start; cur!.end = date.end;
+            if (date.note) cur!.notes.push(date.note);
+            closed = false;
+            continue;
           }
         }
         cur!.header.push(...taken);
@@ -527,7 +548,8 @@ function importScore(s: Suggestion): number {
 export const betterReading = (content: Suggestion, reading: Suggestion): Suggestion => (importScore(reading) > importScore(content) ? reading : content);
 
 export function extractFromText(rawText: string): Suggestion {
-  const text = rawText.slice(0, MAX_TEXT).replace(/\f/g, "\n").replace(/\r/g, "");
+  // R53: a soft hyphen (U+00AD) between two spaces is the dash of a date range ("Sep. 2023 ­ Mar. 2024"); inside a word it is only a hyphenation hint.
+  const text = rawText.slice(0, MAX_TEXT).replace(/\f/g, "\n").replace(/\r/g, "").replace(/(\s)\u00AD(\s)/g, "$1-$2").replace(/\u00AD/g, "");
   const lines = text.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim());
   const nonEmpty = lines.filter(Boolean);
 

@@ -343,6 +343,22 @@ describe("R18 / R18b extraction", () => {
     expect(betterReading(empty, withName)).toBe(withName);
     expect(betterReading(withName, empty)).toBe(withName);
   });
+  it("test_R53_a_soft_hyphen_between_two_dates_is_a_range_and_inside_a_word_it_disappears", () => {
+    const s = extractFromText(
+      ["Work Experience", "Acme Inc. Seoul, S.Korea", "DevOps Engineer Sep. 2023 \u00AD Mar. 2024", "• Led a high\u00ADimpact migration.", "Beta Inc. Paris, France", "Site Reliability Engineer Mar. 2021 \u00AD Jun. 2023", "• Built things."].join("\n"),
+    );
+    expect(s.experiences.map((e) => [e.title, e.startDate, e.endDate])).toEqual([["DevOps Engineer", "Sep. 2023", "Mar. 2024"], ["Site Reliability Engineer", "Mar. 2021", "Jun. 2023"]]);
+    expect(s.experiences[0].description).toContain("high-impact".replace("-", ""));
+    // "Company, City" above "Position  dates": the company belongs to the entry below it, even after the bullets of the entry above.
+    expect(s.experiences.map((e) => e.organization)).toEqual(["Acme Inc. Seoul, S.Korea", "Beta Inc. Paris, France"]);
+    expect(s.experiences[0].description).not.toContain("Beta");
+  });
+  it("test_R53_awards_writing_and_open_source_headings_end_the_experience_section", () => {
+    const s = extractFromText(
+      ["Work Experience", "Acme Inc. Seoul, Korea", "Engineer Sep. 2023 - Mar. 2024", "• Built things.", "Honors & Awards", "2nd Place | Contest", "2021", "Open Source", "Contributor – Project", "2019", "Writing", "A post", "2018"].join("\n"),
+    );
+    expect(s.experiences.map((e) => e.title)).toEqual(["Engineer"]);
+  });
   it("test_R53_a_phrase_made_of_single_letters_is_not_a_heading", () => {
     const s = extractFromText(["EXPÉRIENCE", "Dev web – Acme", "2022 – 2023", "a b c d e f g"].join("\n"));
     expect(s.experiences).toHaveLength(1);
