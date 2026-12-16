@@ -2,7 +2,7 @@
 
 Extension Firefox qui remplit les formulaires de candidature à partir du profil enregistré (API Fastify + PostgreSQL). Elle ne soumet jamais un formulaire.
 
-Schéma relationnel : [docs/explications/schema-de-la-base.md](docs/explications/schema-de-la-base.md) · Spécification : [docs/SPEC.md](docs/SPEC.md) · État : [docs/CURRENTS.md](docs/CURRENTS.md) · Vérifications : [docs/verifications.md](docs/verifications.md)
+Schéma relationnel : [docs/schema-relationnel.md](docs/schema-relationnel.md) (explications : [schema-de-la-base](docs/explications/schema-de-la-base.md)) · Spécification : [docs/SPEC.md](docs/SPEC.md) · État : [docs/CURRENTS.md](docs/CURRENTS.md) · Vérifications : [docs/verifications.md](docs/verifications.md)
 
 ## Démarrer la base (Docker requis)
 ```bash

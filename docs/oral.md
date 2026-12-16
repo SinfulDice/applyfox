@@ -15,7 +15,7 @@ Source : `consignes/sujet.md` (copie complète du Notion, 2026-12-16 ; la copie 
 | Livrable | État |
 |---|---|
 | Code, tests, Compose, scripts d'init de la BDD | présents (`api/`, `extension/`, `compose.yaml`, `docker/db-init/`) |
-| Schéma relationnel | `docs/explications/schema-de-la-base.md` (lié depuis le README) |
+| Schéma relationnel | `docs/schema-relationnel.md` (colonnes, clés, contraintes, généré depuis la base réelle) et `docs/explications/schema-de-la-base.md` (rôle des tables) ; liés depuis le README |
 | README (configuration, lancement, installation de l'extension, tests, configuration sans secrets) | présent ; **`.env.example` : ajouter les trois lignes IA** |
 | Documents de travail avec l'IA | `docs/SPEC.md`, `docs/CURRENTS.md`, `AGENTS.md`, `docs/verifications.md` |
 
