@@ -218,7 +218,12 @@ interface DateLine { start: string | null; end: string | null; rest: string; not
  * Sentences that merely mention a year ("Migration en 2021 vers ...") are not date lines.
  */
 function parseDateLine(line: string): DateLine | null {
-  const strip = (s: string) => s.replace(/^[\s|()·•,:;–—-]+|[\s|()·•,:;–—-]+$/g, "");
+  const strip = (s: string) => {
+    const t = s.replace(/^[\s|()·•,:;–—-]+|[\s|()·•,:;–—-]+$/g, "");
+    // "Acme Bourran (47320)": stripping the end must not leave the bracket open.
+    const open = (t.match(/\(/g) ?? []).length - (t.match(/\)/g) ?? []).length;
+    return open > 0 ? t + ")".repeat(open) : t;
+  };
   const range = RANGE.exec(line);
   const m = range ?? SINGLE.exec(line);
   if (!m) return null;

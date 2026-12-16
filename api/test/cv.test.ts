@@ -303,6 +303,13 @@ describe("R18 / R18b extraction", () => {
     expect(edu).toHaveLength(1);
     expect(edu[0]).toMatchObject({ title: "Bac S", endDate: null, startDate: "2018" });
   });
+  it("test_R18_closing_bracket_of_a_postcode_next_to_a_date_is_kept", () => {
+    const s = extractFromText(
+      ["EXPÉRIENCES PROFESSIONNELLES", "STAGE de 2e année (6 semaines)", "2026 Acme Bourran (47320)", "Création d'un site.", "Développeur - Beta", "2025 Campus Saint-Gaudens (31800)"].join("\n"),
+    );
+    expect(s.experiences.map((e) => e.organization)).toEqual(["Acme Bourran (47320)", "Campus Saint-Gaudens (31800)"]);
+    expect(s.experiences[0].title).toBe("STAGE de 2e année (6 semaines)");
+  });
   it("test_R18_short_description_line_is_not_a_new_entry_and_name_is_found_below_a_sidebar", () => {
     const s = extractFromText(
       ["jean.dupont@mail.fr", "06 12 34 56 78", "COMPÉTENCES", "Python", "SQL", "Docker", "LANGUES", "Français", "Anglais", "Jean DUPONT", "EXPÉRIENCE", "Développeur web – Acme", "Septembre 2022 – Juin 2023", "API REST."].join("\n"),
