@@ -244,7 +244,7 @@ async function mainView() {
       h("h2", { textContent: "CV adapté à l'offre" }),
       ...(proposal.source === "ai" ? [h("div", { className: "ai-note", textContent: "Tri fait par l'IA : la raison est indiquée pour chaque entrée." })] : []),
       ...(aiNoteMessage(proposal.aiNote) ? [h("div", { className: "msg warn", textContent: aiNoteMessage(proposal.aiNote)! })] : []),
-      ...(proposal.lowMatch ? [h("div", { className: "msg warn", textContent: "Correspondance faible avec l'offre : le tri est peu fiable, vérifiez la sélection." })] : []),
+      ...(proposal.lowMatch ? [h("div", { className: "msg warn", textContent: proposal.source === "ai" ? "Cette offre correspond peu à votre profil : l'IA n'a trouvé aucune expérience, aucun projet ni aucune compétence vraiment liés au poste." : "Correspondance faible avec l'offre : le tri est peu fiable, vérifiez la sélection." })] : []),
       h("label", { textContent: "Titre du CV" }), title,
       h("p", { className: "hint", textContent: "Décochez ce que vous ne voulez pas. Rien n'est généré avant votre clic." }), list,
       ...(aiOn ? [summaryButton, summaryBox] : []),

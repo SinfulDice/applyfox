@@ -4,7 +4,7 @@ v1 fonctionnelle et testée : base, Compose, API, extension, CV (import, listes,
 
 ## Reprise
 
-- Tests au 2026-12-16 : `api` 181, `extension` 48 + e2e Firefox 7 (dont un vrai téléchargement), `check-deploy.sh` 3, `web-ext lint` sans erreur. Preuves rejouables : [verifications.md](verifications.md). Image `api` reconstruite, pile lancée (`docker compose up -d`, migrations 0000–0004).
+- Tests au 2026-12-16 : `api` 182, `extension` 48 + e2e Firefox 7 (dont un vrai téléchargement), `check-deploy.sh` 3, `web-ext lint` sans erreur. Preuves rejouables : [verifications.md](verifications.md). Image `api` reconstruite, pile lancée (`docker compose up -d`, migrations 0000–0004).
 - Brouillon automatique R50–R52 : « Remplir » enregistre un brouillon sans doublon, « J'ai postulé » le promeut, la popup rouverte propose « J'ai postulé » tout de suite. Validé à la main le 2026-12-16. Fiche : [brouillon-et-upsert](explications/brouillon-et-upsert.md).
 - ATS : 39 visités, 19 vérifiés (identité remplie), détail et liens dans [ats-survey.md](ats-survey.md) et [oral.md](oral.md). HelloWork vérifié à la main (formulaire rempli, CV adapté). Échecs connus : iframe (Comeet, Greenhouse intégré), champs sans étiquette (Gem), compte obligatoire (Workday…).
 - Téléchargements : blob + sans boîte de dialogue (Firefox refuse `data:`) ; essayé à la main, ça marche.

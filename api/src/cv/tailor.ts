@@ -96,5 +96,5 @@ export function tailor(entries: TailorEntry[], offer: { title: string; text: str
     list.forEach((x, rank) =>
       items.push({ id: x.e.id, kind, title: x.e.title, score: x.score, matched: x.matched, ...(x.reason !== undefined ? { reason: x.reason } : {}), kept: kind !== "project" || rank < MAX_PROJECTS }));
   }
-  return { jobTitle: pickTitle([...(offer.titles ?? []), offer.title]), lowMatch: !items.some((i) => i.score >= 2), items };
+  return { jobTitle: pickTitle([...(offer.titles ?? []), offer.title]), lowMatch: !items.some((i) => i.score >= 2 && i.kind !== "language" && i.kind !== "interest"), items };
 }

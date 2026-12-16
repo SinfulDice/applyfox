@@ -113,6 +113,18 @@ describe("R36 compounds and generic words (pure)", () => {
     for (const word of ["page", "main", "code", "test", "team", "role", "company"]) expect(wordsOf(word).has(word), word).toBe(false);
     expect(wordsOf("python docker kubernetes").size).toBe(3);
   });
+  it("test_R38_a_language_or_an_interest_scoring_high_does_not_make_the_match_good", () => {
+    const entries: TailorEntry[] = [
+      { id: "1", kind: "project", title: "Jeu React", organization: null, description: "python" },
+      { id: "2", kind: "language", title: "Anglais", organization: null, description: "B2" },
+      { id: "3", kind: "interest", title: "Voyage", organization: null, description: null },
+    ];
+    const ai = new Map([["1", { score: 0, reason: "hors sujet" }], ["2", { score: 3, reason: "anglais requis" }], ["3", { score: 2, reason: "x" }]]);
+    expect(tailor(entries, { title: "", text: "assistant administratif" }, ai).lowMatch).toBe(true);
+    ai.set("1", { score: 2, reason: "ok" });
+    expect(tailor(entries, { title: "", text: "react" }, ai).lowMatch).toBe(false);
+    expect(tailor(entries, { title: "", text: "anglais voyage" }).lowMatch).toBe(true); // keywords: same rule
+  });
   it("test_R36_low_match_is_true_unless_some_entry_scores_at_least_2", () => {
     const entries: TailorEntry[] = [{ id: "1", kind: "project", title: "Jeu React", organization: null, description: "python" }];
     expect(tailor(entries, { title: "", text: "comptabilité fournisseurs" }).lowMatch).toBe(true);
