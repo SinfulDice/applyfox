@@ -110,6 +110,7 @@ export function runFill(doc: Document, data: FillData, filledNodes: Map<string, 
     const key = saved?.profileKey ?? detectKey(el);
     let value = key === "fullName" ? [data.profile.firstName, data.profile.lastName].filter(Boolean).join(" ") : key ? data.profile[key as ProfileKey] : undefined;
     let usedKey: string | null = key;
+    if (key === "phone" && value) value = value.replace(/[^\d+]/g, ""); // R49: HelloWork and others refuse spaces, dots and dashes
     if (!value) {
       const answer = matchAnswer(el, data.answers);
       if (answer) { value = answer.text; usedKey = answer.key; }

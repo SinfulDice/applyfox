@@ -43,6 +43,13 @@ describe("R21 recognition order", () => {
     expect([$("#a").value, $("#b").value, $("#c").value]).toEqual(["Pierre Dupont", "Pierre Dupont", ""]);
     expect(r.unrecognized).toHaveLength(1);
   });
+  it("test_R49_phone_is_filled_without_spaces_dots_dashes_or_brackets", () => {
+    for (const [written, expected] of [["06 64 28 46 47", "0664284647"], ["+33 6.64.28.46.47", "+33664284647"], ["(+33) 6-64-28-46-47", "+33664284647"]]) {
+      page(`<label for="t">Téléphone</label><input id="t">`);
+      runFill(document, { ...data, profile: { ...data.profile, phone: written } });
+      expect($("#t").value).toBe(expected);
+    }
+  });
   it("test_R21_saved_mapping_beats_detection", () => {
     page(`<input id="q1" name="email">`);
     runFill(document, { ...data, mappings: [{ selector: "#q1", profileKey: "city" }] });

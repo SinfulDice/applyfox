@@ -75,6 +75,7 @@ Postuler presque en un clic : l'extension Firefox remplit le formulaire de candi
 - **R24** S'il y a un champ fichier pour le CV, le CV courant y est joint (`DataTransfer`).
 - **R25** Sur un champ non reconnu, l'utilisateur choisit la donnée du profil à y mettre ; ce choix est enregistré dans `field_mapping` (domaine, sélecteur) et réutilisé aux remplissages suivants.
 - **R26** **L'extension ne soumet jamais un formulaire** : elle n'appelle ni `submit()`, ni `requestSubmit()`, ni `click()` sur un bouton, et ne déclenche aucun événement `submit`.
+- **R49** Le téléphone est rempli sans espaces, points, tirets ni parenthèses (chiffres et `+` seulement) : `06 64 28 46 47` donne `0664284647`. Le profil enregistré n'est pas modifié. Raison : des formulaires (HelloWork) refusent les séparateurs.
 - **R27** L'accès à un site est demandé à l'utilisateur au premier usage (`browser.permissions.request`), site par site.
 
 ### Enregistrer la candidature (critère « transaction »)
