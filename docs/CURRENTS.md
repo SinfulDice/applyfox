@@ -5,7 +5,7 @@ v1 fonctionnelle et testée : base, Compose, API, extension, CV (import, listes,
 ## Reprise
 
 - Brouillon automatique R50–R52 (2026-12-16) : « Remplir » enregistre un brouillon sans doublon, « J'ai postulé » le promeut ; la popup rouverte propose « J'ai postulé » tout de suite. À valider à la main dans Firefox (popup non automatisable). Fiche : [brouillon-et-upsert](explications/brouillon-et-upsert.md).
-- Tests au 2026-12-16 : `api` 173, `extension` 47 + e2e Firefox 6, `check-deploy.sh` 3, `web-ext lint` sans erreur. Preuves rejouables : [verifications.md](verifications.md).
+- Tests au 2026-12-16 : `api` 173, `extension` 48 + e2e Firefox 7, `check-deploy.sh` 3, `web-ext lint` sans erreur. Preuves rejouables : [verifications.md](verifications.md).
 - Import du CV : correctifs et avertissements R48 (2026-12-16) ; essai sur 8 ATS réels : [ats-survey.md](ats-survey.md). Image `api` reconstruite.
 - Pile : `docker compose up -d` (migrations 0000–0004). La base a été vidée le 2026-12-15 : recréer le compte dans les options, puis importer le CV.
 - IA : passerelle `ai.chalumoid.fr`, modèle `Gemma-4-12b`, clé dans `.env` (jamais lue par Claude), 30 appels par jour. Fiches : [ia](explications/ia.md), [config](config/ai-gateway.md).

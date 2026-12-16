@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -6,12 +6,13 @@ import { By, until, type WebDriver } from "selenium-webdriver";
 import { API, EXT_UUID, bundle, deleteUsers, makePdf, openExtensionPage, servePage, startFirefox } from "./helpers.js";
 
 let driver: WebDriver;
+const downloads = mkdtempSync(join(tmpdir(), "applyfox-downloads-"));
 const suffix = `@e2e-${Date.now()}.test`;
 
 beforeAll(async () => {
   const health = await fetch(`${API}/health`).catch(() => null);
   if (!health?.ok) throw new Error("API not running: docker compose up -d");
-  driver = await startFirefox();
+  driver = await startFirefox(downloads);
 }, 60_000);
 afterAll(async () => {
   await driver?.quit();
@@ -174,4 +175,13 @@ describe("the extension loaded in Firefox", () => {
     await driver.wait(until.elementLocated(By.xpath("//div[text()='IA désactivée.']")), 10_000);
     expect(await driver.findElements(analyse)).toHaveLength(0);
   }, 90_000);
+  it("test_R26_download_of_the_generated_cv_really_writes_a_pdf_in_the_downloads_folder", async () => {
+    await driver.navigate().refresh();
+    await driver.wait(until.elementLocated(By.xpath("//button[text()='Générer un CV (PDF)']")), 10_000);
+    await driver.findElement(By.xpath("//button[text()='Générer un CV (PDF)']")).click();
+    await driver.wait(until.elementLocated(By.xpath("//div[contains(., 'enregistré dans Téléchargements')]")), 15_000);
+    const pdfs = readdirSync(downloads).filter((f) => f.endsWith(".pdf"));
+    expect(pdfs).toHaveLength(1);
+    expect(readFileSync(join(downloads, pdfs[0])).subarray(0, 5).toString()).toBe("%PDF-");
+  }, 60_000);
 });

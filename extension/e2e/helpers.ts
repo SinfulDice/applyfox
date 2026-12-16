@@ -25,8 +25,13 @@ export async function servePage(html: string, script: string) {
   return { url: `http://127.0.0.1:${port}/`, close: () => new Promise((ok) => server.close(ok)) };
 }
 
-export async function startFirefox(): Promise<WebDriver> {
+export async function startFirefox(downloadDir?: string): Promise<WebDriver> {
   const options = new firefox.Options().addArguments("-headless");
+  if (downloadDir) { // downloads land here instead of the real Downloads folder
+    options.setPreference("browser.download.folderList", 2);
+    options.setPreference("browser.download.dir", downloadDir);
+    options.setPreference("browser.download.useDownloadDir", true);
+  }
   options.setPreference("extensions.webextensions.uuids", JSON.stringify({ [EXT_ID]: EXT_UUID }));
   // chrome context is needed to open moz-extension:// pages (WebDriver navigation to them is blocked)
   const service = new firefox.ServiceBuilder(await download()).setEnvironment({ ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" });

@@ -65,21 +65,24 @@ export async function fetchTailoredCv(selection: TailorSelection): Promise<{ nam
   return { name: nameOf(res, "cv-adapte.pdf"), bytes: await res.arrayBuffer() };
 }
 
-const toDataUrl = (blob: Blob) => new Promise<string>((ok, fail) => {
-  const reader = new FileReader();
-  reader.onload = () => ok(String(reader.result));
-  reader.onerror = () => fail(reader.error);
-  reader.readAsDataURL(blob);
-});
-
 /**
- * Saves a blob through the downloads API, into the Downloads folder. A data: URL is used on purpose: a blob: URL dies with
- * the popup document, and a popup closes as soon as it loses focus (a save dialog does that), which made downloads fail.
+ * Saves a blob through the downloads API, straight into the Downloads folder (no save dialog: a dialog takes the focus and
+ * closes the popup, which would kill the blob: URL before Firefox reads it). data: URLs are refused by downloads.download.
+ * Waits for the end of the download so that a failure is reported instead of lost.
  */
 export async function saveBlob(blob: Blob, filename: string) {
   const safe = filename.replace(/[\\/:*?"<>|]/g, "_") || "cv.pdf";
-  await browser.downloads.download({ url: await toDataUrl(blob), filename: safe, saveAs: false, conflictAction: "uniquify" });
-  return safe;
+  const url = URL.createObjectURL(blob);
+  try {
+    const id = await browser.downloads.download({ url, filename: safe, saveAs: false, conflictAction: "uniquify" });
+    for (let i = 0; i < 50; i++) {
+      const [item] = await browser.downloads.search({ id });
+      if (item?.state === "complete") return safe;
+      if (item?.state === "interrupted") throw new Error(`download interrupted: ${item.error ?? "unknown"}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return safe; // still running after 5 s: the browser carries on
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
 }
 /** Returns the file name (to tell the user where the file went). */
 export const downloadFrom = async (path: string, init?: RequestInit) => {
