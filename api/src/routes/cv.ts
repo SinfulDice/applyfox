@@ -51,7 +51,7 @@ const attachment = (reply: FastifyReply, filename: string, pdf: Buffer) => {
     .send(pdf);
 };
 
-export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, aiLimit: number): FastifyPluginAsync => async (app) => {
+export const cvRoutes = (db: Db, render: RenderCv = generateCv, ai: AiClient, aiLimit: number | null): FastifyPluginAsync => async (app) => {
   // The raw PDF is the request body. The limit is enforced by Fastify before the body is kept (413).
   app.addContentTypeParser("application/pdf", { parseAs: "buffer", bodyLimit: MAX_CV_BYTES }, (_req, body, done) => done(null, body));
 

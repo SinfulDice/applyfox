@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AiError, createGatewayClient, type AiClient, type AiRequest } from "../src/ai/client.js";
+import { dailyLimit } from "../src/ai/service.js";
 import { analyzeCv, extractJson, extractOffer, matchFields, scoreEntries, summaryWarnings, writeSummary } from "../src/ai/tasks.js";
 import { buildApp } from "../src/app.js";
 import { pdfToText } from "../src/cv/pdftotext.js";
@@ -17,7 +18,7 @@ function fakeAi(answer: (req: AiRequest) => string | Promise<string>, configured
   const calls: AiRequest[] = [];
   return { configured, calls, async complete(req) { calls.push(req); return answer(req); } };
 }
-const build = (ai: AiClient, limit = 30) => { const a = buildApp(db, { ai, aiLimit: limit }); apps.push(a); return a; };
+const build = (ai: AiClient, limit: number | null = null) => { const a = buildApp(db, { ai, aiLimit: limit }); apps.push(a); return a; };
 
 type Res = { status: number; body: any; raw: Buffer; text: string };
 async function call(app: FastifyInstance, method: string, url: string, token?: string, payload?: unknown): Promise<Res> {
@@ -260,7 +261,7 @@ describe("R47 analyse a CV (pure)", () => {
 describe("R43 consent, status and limit (routes)", () => {
   it("test_R43_status_tells_if_the_server_is_configured_if_the_user_switched_it_on_and_how_many_calls_remain", async () => {
     const u = await signup();
-    expect((await call(plain, "GET", "/ai/status", u.token)).body).toEqual({ available: false, enabled: false, remaining: 30, limit: 30 });
+    expect((await call(plain, "GET", "/ai/status", u.token)).body).toEqual({ available: false, enabled: false, remaining: null, limit: null }); // no limit by default
     const app = build(fakeAi(() => "{}"), 5);
     await app.ready();
     expect((await call(app, "GET", "/ai/status", u.token)).body).toEqual({ available: true, enabled: false, remaining: 5, limit: 5 });
@@ -307,6 +308,20 @@ describe("R43 consent, status and limit (routes)", () => {
     expect(await usage(u.id)).toBe(2);
     expect(ai.calls).toHaveLength(2);
     expect((await call(app, "GET", "/ai/status", u.token)).body.remaining).toBe(0);
+  });
+  it("test_R43_without_a_limit_every_call_goes_through_and_is_still_counted", async () => {
+    expect(dailyLimit({})).toBeNull();
+    expect(dailyLimit({ AI_DAILY_LIMIT: "" })).toBeNull();
+    expect(dailyLimit({ AI_DAILY_LIMIT: "abc" })).toBeNull();
+    expect(dailyLimit({ AI_DAILY_LIMIT: "0" })).toBeNull();
+    expect(dailyLimit({ AI_DAILY_LIMIT: "7" })).toBe(7);
+    const ai = fakeAi(scoreAnswer);
+    const app = build(ai); await app.ready();
+    const u = await signup(true);
+    await seed(u.token, [E("project", "Jeu React", "react")]);
+    for (let i = 0; i < 5; i++) expect((await call(app, "POST", "/cv/tailor", u.token, { title: "Dev", text: "react" })).body.source).toBe("ai");
+    expect(await usage(u.id)).toBe(5);
+    expect((await call(app, "GET", "/ai/status", u.token)).body).toEqual({ available: true, enabled: true, remaining: null, limit: null });
   });
   it("test_R43_parallel_requests_cannot_exceed_the_limit", async () => {
     const ai = fakeAi(async (r) => { await new Promise((ok) => setTimeout(ok, 40)); return scoreAnswer(r); });

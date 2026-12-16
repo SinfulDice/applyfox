@@ -13,7 +13,7 @@ Statut : **en service** (R41–R47). Voir [l'IA optionnelle](../explications/ia.
 | `AI_API_KEY` | la clé de la passerelle | vide : IA désactivée |
 | `AI_BASE_URL` | l'adresse de la passerelle | `https://ai.chalumoid.fr/v1` |
 | `AI_MODEL` | le nom du modèle (une valeur de `/v1/models`) ; retenu : `Gemma-4-12b` | vide : IA désactivée |
-| `AI_DAILY_LIMIT` | appels IA par utilisateur et par jour | 30 |
+| `AI_DAILY_LIMIT` | plafond d'appels IA par utilisateur et par jour (entier ≥ 1) ; absent ou vide : pas de plafond | aucun |
 
 À ajouter dans `.env` (jamais dans le dépôt) :
 ```

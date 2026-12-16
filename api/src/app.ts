@@ -23,9 +23,9 @@ declare module "fastify" {
 
 const PUBLIC_ROUTES = new Set(["POST /auth/register", "POST /auth/login", "GET /health"]);
 
-export function buildApp(db: Db, options: { renderCv?: RenderCv; ai?: AiClient; aiLimit?: number } = {}) {
+export function buildApp(db: Db, options: { renderCv?: RenderCv; ai?: AiClient; aiLimit?: number | null } = {}) {
   const ai = options.ai ?? createGatewayClient();
-  const aiLimit = options.aiLimit ?? dailyLimit();
+  const aiLimit = options.aiLimit !== undefined ? options.aiLimit : dailyLimit();
   const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
   // The extension runs on moz-extension:// origins; the bearer token (not cookies) protects the API.
   app.register(cors, { origin: true, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });

@@ -2,7 +2,7 @@
 import { ApiError, type AiNote, type AiStatus } from "./api.js";
 
 /** Is the AI usable right now: configured on the server, switched on by the user, calls left (R43). */
-export const aiUsable = (status: AiStatus | null | undefined): boolean => !!status && status.available && status.enabled && status.remaining > 0;
+export const aiUsable = (status: AiStatus | null | undefined): boolean => !!status && status.available && status.enabled && (status.remaining === null || status.remaining > 0);
 
 /** Why the proposal fell back to keywords (R44). "disabled" is the normal state: nothing to say. */
 export function aiNoteMessage(note: AiNote | undefined): string | null {

@@ -20,7 +20,7 @@ function aiView(ai: AiStatus, refresh: (msg?: string) => Promise<void>) {
     h("ul", { className: "hint plain" },
       h("li", { textContent: "Envoyé à la passerelle : le texte de l'offre et les faits de votre CV (intitulés, structures, descriptions), les libellés des champs d'un formulaire." }),
       h("li", { textContent: "Jamais envoyé : votre nom, email, téléphone, ville, liens. Une seule exception, que vous déclenchez vous-même : « Améliorer avec l'IA » envoie le texte complet du CV." })),
-    h("p", { className: ai.available ? "hint" : "msg warn", textContent: ai.available ? `Appels restants aujourd'hui : ${ai.remaining} sur ${ai.limit}.` : "L'IA n'est pas configurée sur ce serveur (clé absente)." }),
+    h("p", { className: ai.available ? "hint" : "msg warn", textContent: ai.available ? (ai.limit === null ? "Aucun plafond d'appels." : `Appels restants aujourd'hui : ${ai.remaining} sur ${ai.limit}.`) : "L'IA n'est pas configurée sur ce serveur (clé absente)." }),
     msg,
   ];
 }

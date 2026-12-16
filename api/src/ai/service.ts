@@ -13,31 +13,31 @@ export class AiRefusal extends Error {
   }
 }
 
-export const DEFAULT_DAILY_LIMIT = 30;
-export const dailyLimit = (env: Record<string, string | undefined> = process.env) => {
+/** R43: no daily limit unless AI_DAILY_LIMIT is an integer >= 1 (null = unlimited). */
+export const dailyLimit = (env: Record<string, string | undefined> = process.env): number | null => {
   const n = Number(env.AI_DAILY_LIMIT);
-  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_DAILY_LIMIT;
+  return Number.isInteger(n) && n >= 1 ? n : null;
 };
 const today = () => new Date().toISOString().slice(0, 10); // UTC day
 
-export async function aiStatus(db: Db, client: AiClient, userId: string, limit: number) {
+export async function aiStatus(db: Db, client: AiClient, userId: string, limit: number | null) {
   const [user] = await db.select({ enabled: users.aiEnabled }).from(users).where(eq(users.id, userId));
   const [usage] = await db.select({ calls: aiUsage.calls }).from(aiUsage).where(sql`${aiUsage.userId} = ${userId} AND ${aiUsage.day} = ${today()}`);
-  return { available: client.configured, enabled: user.enabled, remaining: Math.max(0, limit - (usage?.calls ?? 0)), limit };
+  return { available: client.configured, enabled: user.enabled, remaining: limit === null ? null : Math.max(0, limit - (usage?.calls ?? 0)), limit };
 }
 
 /**
  * Runs one AI task for a user. Order of the checks: server configured, user switch on, daily limit (the slot is taken
  * atomically before the call, so parallel requests cannot exceed it). Any failure becomes an AiRefusal.
  */
-export async function useAi<T>(db: Db, client: AiClient, userId: string, limit: number, task: (client: AiClient) => Promise<T>): Promise<T> {
+export async function useAi<T>(db: Db, client: AiClient, userId: string, limit: number | null, task: (client: AiClient) => Promise<T>): Promise<T> {
   if (!client.configured) throw new AiRefusal("unavailable");
   const [user] = await db.select({ enabled: users.aiEnabled }).from(users).where(eq(users.id, userId));
   if (!user?.enabled) throw new AiRefusal("disabled");
   const slot = await db
     .insert(aiUsage)
     .values({ userId, day: today(), calls: 1 })
-    .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { calls: sql`${aiUsage.calls} + 1` }, setWhere: sql`${aiUsage.calls} < ${limit}` })
+    .onConflictDoUpdate({ target: [aiUsage.userId, aiUsage.day], set: { calls: sql`${aiUsage.calls} + 1` }, ...(limit === null ? {} : { setWhere: sql`${aiUsage.calls} < ${limit}` }) })
     .returning({ calls: aiUsage.calls });
   if (!slot.length) throw new AiRefusal("quota");
   try {

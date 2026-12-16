@@ -14,7 +14,7 @@ const fieldsBody = z.object({
   fields: z.array(z.object({ id: z.string().min(1).max(200), label: z.string().trim().min(1).max(200) }).strict()).min(1).max(40),
 }).strict();
 
-export const aiRoutes = (db: Db, ai: AiClient, limit: number): FastifyPluginAsync => async (app) => {
+export const aiRoutes = (db: Db, ai: AiClient, limit: number | null): FastifyPluginAsync => async (app) => {
   // R43: is the AI configured on the server, switched on by this user, and how many calls are left today.
   app.get("/ai/status", async (req) => aiStatus(db, ai, req.userId, limit));
 

@@ -9,6 +9,7 @@ describe("R43 the AI is usable only when configured, switched on and calls remai
     expect(aiUsable({ ...status, available: false })).toBe(false);
     expect(aiUsable({ ...status, enabled: false })).toBe(false);
     expect(aiUsable({ ...status, remaining: 0 })).toBe(false);
+    expect(aiUsable({ ...status, remaining: null, limit: null })).toBe(true); // no limit
     expect(aiUsable(null)).toBe(false);
     expect(aiUsable(undefined)).toBe(false);
   });
