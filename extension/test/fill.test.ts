@@ -43,6 +43,11 @@ describe("R21 recognition order", () => {
     expect([$("#a").value, $("#b").value, $("#c").value]).toEqual(["Pierre Dupont", "Pierre Dupont", ""]);
     expect(r.unrecognized).toHaveLength(1);
   });
+  it("test_R55_an_unknown_text_area_is_marked_multiline_and_an_unknown_input_is_not", () => {
+    page(`<label for="q">Why do you want to work here?</label><textarea id="q"></textarea><label for="c">Current company</label><input id="c">`);
+    const r = runFill(document, data);
+    expect(r.unrecognized.map((f) => [f.label, f.multiline])).toEqual([["Why do you want to work here?", true], ["Current company", false]]);
+  });
   it("test_R49_phone_is_filled_without_spaces_dots_dashes_or_brackets", () => {
     for (const [written, expected] of [["06 64 28 46 47", "0664284647"], ["+33 6.64.28.46.47", "+33664284647"], ["(+33) 6-64-28-46-47", "+33664284647"]]) {
       page(`<label for="t">Téléphone</label><input id="t">`);

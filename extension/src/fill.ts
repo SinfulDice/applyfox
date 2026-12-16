@@ -7,7 +7,7 @@ export interface FillData {
   answers: { key: string; text: string }[];
   mappings: { selector: string; profileKey: string }[];
 }
-export interface FieldInfo { selector: string; label: string }
+export interface FieldInfo { selector: string; label: string; multiline?: boolean } // multiline: a text area, where an open question is answered (R55)
 export interface FillReport { filled: (FieldInfo & { key: string })[]; unrecognized: FieldInfo[] }
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -121,7 +121,7 @@ export function runFill(doc: Document, data: FillData, filledNodes: Map<string, 
       report.filled.push({ selector, label, key: usedKey });
     } else {
       mark(el, ORANGE);
-      report.unrecognized.push({ selector, label });
+      report.unrecognized.push({ selector, label, multiline: el instanceof (doc.defaultView ?? window).HTMLTextAreaElement });
     }
   }
   return report;

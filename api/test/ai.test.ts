@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AiError, createGatewayClient, type AiClient, type AiRequest } from "../src/ai/client.js";
 import { dailyLimit } from "../src/ai/service.js";
-import { analyzeCv, extractJson, extractOffer, matchFields, scoreEntries, summaryWarnings, writeSummary } from "../src/ai/tasks.js";
+import { analyzeCv, extractJson, extractOffer, matchFields, scoreEntries, summaryWarnings, writeAnswer, writeSummary } from "../src/ai/tasks.js";
 import { buildApp } from "../src/app.js";
 import { pdfToText } from "../src/cv/pdftotext.js";
 import { createDb } from "../src/db/client.js";
@@ -206,6 +206,22 @@ describe("R45 / R46 (pure)", () => {
     expect(matches).toEqual([{ id: "#a", profileKey: "email" }, { id: "#d", profileKey: "fullName" }]);
     expect(seen[0].user).toContain("Votre adresse mail");
     expect(seen[0].user).not.toContain("#a"); // selectors stay on our side
+  });
+});
+
+describe("R55 answer to an open question (pure)", () => {
+  const facts = { summary: "Étudiante en informatique.", entries: [{ title: "Stage développeur web", organization: "Agence Pixel", description: "React et API Node.js" }] };
+  it("test_R55_the_answer_is_cleaned_bounded_and_built_from_the_cv_facts_and_the_question", async () => {
+    const seen: AiRequest[] = [];
+    const text = await writeAnswer(async (r) => { seen.push(r); return "<think>x</think>Réponse : « Je suis étudiante en informatique et j'ai fait un stage chez Agence Pixel avec React. » "; }, { question: "Pourquoi nous rejoindre ?", title: "Dev", text: "Offre React" }, facts);
+    expect(text).toBe("Je suis étudiante en informatique et j'ai fait un stage chez Agence Pixel avec React.");
+    expect(seen[0].user).toContain("Pourquoi nous rejoindre ?");
+    expect(seen[0].user).toContain("Agence Pixel");
+    expect(seen[0].system).toMatch(/non fiable|ne suis pas/i);
+    const long = await writeAnswer(async () => `${"Une phrase de remplissage assez longue pour le test. ".repeat(30)}`, { question: "Q ?", title: "", text: "t" }, facts);
+    expect(long.length).toBeLessThanOrEqual(600);
+    expect(long.endsWith(".")).toBe(true);
+    await expect(writeAnswer(async () => "ok", { question: "Q ?", title: "", text: "t" }, facts)).rejects.toMatchObject({ reason: "invalid" });
   });
 });
 
@@ -544,6 +560,23 @@ describe("R45 / R46 / R47 (routes)", () => {
     expect((await call(app, "POST", "/ai/fields", u.token, { fields: Array.from({ length: 41 }, (_, i) => ({ id: `#${i}`, label: "x" })) })).status).toBe(400);
     expect((await call(app, "POST", "/ai/fields", u.token, { fields: [{ id: "#a", label: "x".repeat(201) }] })).status).toBe(400);
     expect((await call(app, "POST", "/ai/fields", u.token, { fields: [{ id: "#a", label: "ok", value: "secret" }] })).status).toBe(400);
+  });
+  it("test_R55_route_writes_the_answer_from_the_cv_without_contact_details_and_flags_what_is_invented", async () => {
+    const ai = fakeAi(() => "Je suis étudiante et j'ai fait un stage chez Agence Pixel. J'ai 42 ans d'expérience avec Kubernetes.");
+    const app = build(ai); await app.ready();
+    const u = await signup(true);
+    await seed(u.token, [E("experience", "Stage développeur", "API Node.js", "Agence Pixel")]);
+    const r = await call(app, "POST", "/ai/answer", u.token, { question: "Pourquoi voulez-vous nous rejoindre ?", title: "Dev", text: "Offre pour un développeur Node.js." });
+    expect(r.status).toBe(200);
+    expect(r.body.answer).toContain("Agence Pixel");
+    expect(r.body.warnings).toEqual(expect.arrayContaining(["42", "Kubernetes"]));
+    expect(ai.calls[0].user).toContain("Stage développeur");
+    expect(ai.calls[0].user).toContain("Pourquoi voulez-vous");
+    expect(ai.calls[0].user).not.toMatch(/@|\d{2} \d{2} \d{2}/); // no e-mail, no phone number
+    for (const bad of [{}, { question: "" }, { question: "Q", text: "t", extra: 1 }, { question: "x".repeat(301), text: "t" }]) {
+      expect((await call(app, "POST", "/ai/answer", u.token, bad)).status, JSON.stringify(bad).slice(0, 40)).toBe(400);
+    }
+    expect((await call(plain, "POST", "/ai/answer", u.token, { question: "Q ?", text: "t" })).status).toBe(503);
   });
   it("test_R54_the_server_adds_the_answer_keys_of_this_user_never_their_text_nor_another_users_keys", async () => {
     const ai = fakeAi(() => JSON.stringify({ matches: [{ id: "f1", profileKey: "answer:motivation" }, { id: "f2", profileKey: "answer:autre" }] }));

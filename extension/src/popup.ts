@@ -1,6 +1,6 @@
 import { aiErrorMessage, aiNoteMessage, aiUsable, guessSummary, valueForMatch } from "./ai.js";
 import {
-  ApiError, STATUS_LABELS, type AiStatus, type OfferInfo, type ProfileKey, type TailorItem, type TailorProposal, type TailorSelection,
+  ApiError, STATUS_LABELS, type AiAnswer, type AiStatus, type OfferInfo, type ProfileKey, type TailorItem, type TailorProposal, type TailorSelection,
   api, downloadFrom, fetchCvFile, fetchTailoredCv, getToken, h, PROFILE_FIELDS,
 } from "./api.js";
 import type { FillData, FillReport } from "./fill.js";
@@ -273,7 +273,23 @@ async function mainView() {
         select.disabled = true;
       };
       selects.set(f.selector, select);
-      list.append(h("li", {}, h("span", { className: "title", title: f.label, textContent: f.label }), select));
+      // R55: an open question (text area) can be answered by the AI from the CV facts; the user reads and corrects it in the page.
+      const write = h("button", {
+        textContent: "Rédiger (IA)",
+        onclick: async () => {
+          write.disabled = true;
+          setStatus("Rédaction en cours…");
+          try {
+            const offer = lastOffer ?? await sendToTab<{ title: string; titles: string[]; text: string }>({ type: "offer" });
+            const { answer, warnings } = await api<AiAnswer>("/ai/answer", "POST", { question: f.label.slice(0, 300), title: offer.title, text: offer.text });
+            const res = await sendToTab<{ ok: boolean }>({ type: "fillOne", selector: f.selector, value: answer, key: "ai-answer" });
+            if (!res.ok) return setStatus("Impossible de remplir ce champ.", "warn");
+            select.disabled = true;
+            setStatus(warnings.length ? `Réponse rédigée par l'IA, à relire : elle cite « ${warnings.slice(0, 4).join(" », « ")} » qui ne figure pas dans votre CV.` : "Réponse rédigée par l'IA à partir de votre CV : relisez-la avant d'envoyer.", warnings.length ? "warn" : "ok");
+          } catch (e) { setStatus(aiErrorMessage(e), "err"); write.disabled = false; }
+        },
+      });
+      list.append(h("li", {}, h("span", { className: "title", title: f.label, textContent: f.label }), select, ...(aiOn && f.multiline ? [write] : [])));
     }
     // R46: the AI sees only the labels of the fields (a short number each, never the selectors) and picks a profile key.
     const guess = h("button", {

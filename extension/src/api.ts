@@ -52,6 +52,7 @@ export interface TailorItem { id: string; kind: EntryKind; title: string; score:
 export type AiNote = "disabled" | "unavailable" | "quota" | "invalid";
 export interface TailorProposal { jobTitle: string; profileJobTitle: string | null; lowMatch: boolean; source: "ai" | "keywords"; aiNote?: AiNote; items: TailorItem[] }
 /** R43: is the AI configured on the server, switched on by this user, and how many calls are left today. */
+export interface AiAnswer { answer: string; warnings: string[] }
 export interface AiStatus { available: boolean; enabled: boolean; remaining: number | null; limit: number | null }
 export interface OfferInfo { company: string | null; jobTitle: string | null; location: string | null; contract: string | null }
 export interface TailorSelection { entryIds: string[]; jobTitle: string | null; summary?: string | null }
