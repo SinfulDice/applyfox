@@ -7,7 +7,7 @@ v1 fonctionnelle et testée : base, Compose, API, extension, CV (import, listes,
 - Tests au 2026-12-15 : `api` 164, `extension` 39 + e2e Firefox 6, `check-deploy.sh` 3, `web-ext lint` sans erreur. Preuves rejouables : [verifications.md](verifications.md).
 - Pile : `docker compose up -d` (migrations 0000–0004). La base a été vidée le 2026-12-15 : recréer le compte dans les options, puis importer le CV.
 - IA : passerelle `ai.chalumoid.fr`, modèle `Gemma-4-12b`, clé dans `.env` (jamais lue par Claude), 30 appels par jour. Fiches : [ia](explications/ia.md), [config](config/ai-gateway.md).
-- Oral du 17/12 (15 h–17 h) : fiches dans `docs/explications/` ; démos `./scripts/demo-transaction.sh` et `node scripts/live-ai-check.mjs`.
+- Oral du 17/12 (15 h–17 h) : fiches dans `docs/explications/` (schéma de la base : [schema-de-la-base](explications/schema-de-la-base.md)) ; démos `./scripts/demo-transaction.sh` et `node scripts/live-ai-check.mjs`.
 - La popup n'est pas automatisable (activeTab) : ce qui s'y passe se contrôle à la main.
 
 ## TODO
