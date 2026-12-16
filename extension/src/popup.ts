@@ -21,6 +21,7 @@ const sendToTab = <T>(msg: object) => browser.tabs.sendMessage(tab!.id!, msg) as
 const siteOfTab = () => { try { const u = new URL(tab!.url!); return /^https?:$/.test(u.protocol) ? siteKey(u.hostname) : null; } catch { return null; } };
 const originPattern = () => { try { const u = new URL(tab!.url!); return /^https?:$/.test(u.protocol) ? `${u.origin}/*` : null; } catch { return null; } };
 
+let notify: (text: string, cls?: string) => void = () => undefined; // set by mainView: where messages of the list are shown
 async function applicationsList() {
   const list = h("ul");
   const apps = await api<Application[]>("/applications?limit=10"); // R31
@@ -30,7 +31,7 @@ async function applicationsList() {
     for (const [value, label] of Object.entries(STATUS_LABELS)) select.append(h("option", { value, textContent: label, selected: value === a.status }));
     select.onchange = async () => { await api(`/applications/${a.id}/status`, "PATCH", { status: select.value }); };
     // R40: the CV that was sent with the application
-    const cv = a.hasCv ? [h("button", { textContent: "CV", title: "Télécharger le CV envoyé", onclick: () => void downloadFrom(`/applications/${a.id}/cv`) })] : [];
+    const cv = a.hasCv ? [h("button", { textContent: "CV", title: "Télécharger le CV envoyé", onclick: () => downloadFrom(`/applications/${a.id}/cv`).then((n) => notify(`« ${n} » enregistré dans Téléchargements.`, "ok"), () => notify("Téléchargement impossible.", "err")) })] : [];
     list.append(h("li", {}, h("span", { className: "title", title: a.url, textContent: `${a.company} — ${a.title}` }), ...cv, select));
   }
   return [h("h2", { textContent: "Dernières candidatures" }), list];
@@ -56,6 +57,7 @@ async function mainView() {
   const status = h("div", { className: "msg" });
   const cvStatus = h("div", { className: "msg" });
   const setStatus = (text: string, cls = "") => { status.className = `msg ${cls}`; status.textContent = text; };
+  notify = setStatus;
   let data: FillData;
 
   // R27: ask for access to this site only; permissions.request must run inside the click handler.
@@ -232,7 +234,8 @@ async function mainView() {
       onclick: async () => {
         const chosen = selection();
         try {
-          await downloadFrom("/cv/tailored", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(chosen) });
+          const saved = await downloadFrom("/cv/tailored", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(chosen) });
+          result.className = "msg ok"; result.textContent = `« ${saved} » enregistré dans Téléchargements.`;
           await useTailored(chosen, offerUrl, chosen.jobTitle ?? proposal.jobTitle);
         } catch (e) { fail(e); }
       },

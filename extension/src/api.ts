@@ -65,14 +65,26 @@ export async function fetchTailoredCv(selection: TailorSelection): Promise<{ nam
   return { name: nameOf(res, "cv-adapte.pdf"), bytes: await res.arrayBuffer() };
 }
 
-/** Saves a blob through the downloads API (a file chooser opens: the user picks where). */
+const toDataUrl = (blob: Blob) => new Promise<string>((ok, fail) => {
+  const reader = new FileReader();
+  reader.onload = () => ok(String(reader.result));
+  reader.onerror = () => fail(reader.error);
+  reader.readAsDataURL(blob);
+});
+
+/**
+ * Saves a blob through the downloads API, into the Downloads folder. A data: URL is used on purpose: a blob: URL dies with
+ * the popup document, and a popup closes as soon as it loses focus (a save dialog does that), which made downloads fail.
+ */
 export async function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  try { await browser.downloads.download({ url, filename, saveAs: true }); } finally { setTimeout(() => URL.revokeObjectURL(url), 60_000); }
+  const safe = filename.replace(/[\\/:*?"<>|]/g, "_") || "cv.pdf";
+  await browser.downloads.download({ url: await toDataUrl(blob), filename: safe, saveAs: false, conflictAction: "uniquify" });
+  return safe;
 }
+/** Returns the file name (to tell the user where the file went). */
 export const downloadFrom = async (path: string, init?: RequestInit) => {
   const res = await apiFetch(path, init);
-  await saveBlob(await res.blob(), nameOf(res, "cv.pdf"));
+  return saveBlob(await res.blob(), nameOf(res, "cv.pdf"));
 };
 
 export type ImportWarning = "no_text" | "nothing_found" | "entries_truncated";

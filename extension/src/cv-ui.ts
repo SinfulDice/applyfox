@@ -146,7 +146,7 @@ export async function cvView(profile: Profile, ai: AiStatus, refresh: (msg?: str
 
   const current = cv
     ? h("div", {}, h("span", { textContent: `CV courant : ${cv.filename} (${Math.max(1, Math.round(cv.size / 1024))} Ko)` }),
-        h("button", { textContent: "Télécharger", onclick: () => downloadFrom("/cv/file").catch((e) => say(msg, describeError(e), "err")) }))
+        h("button", { textContent: "Télécharger", onclick: () => downloadFrom("/cv/file").then((n) => say(msg, `« ${n} » enregistré dans Téléchargements.`, "ok"), (e) => say(msg, describeError(e), "err")) }))
     : h("p", { textContent: "Aucun CV enregistré." });
 
   const file = h("input", { type: "file", accept: "application/pdf,.pdf" });
@@ -189,7 +189,7 @@ export async function cvView(profile: Profile, ai: AiStatus, refresh: (msg?: str
   if (cv) showAiButton();
 
   const generate = h("div", {},
-    h("button", { textContent: "Générer un CV (PDF)", onclick: () => downloadFrom("/cv/generate").catch((e) => say(msg, describeError(e), "err")) }),
+    h("button", { textContent: "Générer un CV (PDF)", onclick: () => downloadFrom("/cv/generate").then((n) => say(msg, `« ${n} » enregistré dans Téléchargements.`, "ok"), (e) => say(msg, describeError(e), "err")) }),
     h("button", {
       textContent: "Générer et définir comme CV courant",
       onclick: async () => {
