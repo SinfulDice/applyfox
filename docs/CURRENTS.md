@@ -13,7 +13,7 @@ v1 fonctionnelle et testée : base, Compose, API, extension, CV (import, listes,
 
 ## TODO
 
-- [ ] Choisir l'ATS cible : HelloWork vérifié à la main le 2026-12-16 (formulaire rempli, CV adapté), Lever, Workable, Greenhouse, Teamtailor et Personio fonctionnent en automatique : [ats-survey.md](ats-survey.md).
+- [ ] Améliorations possibles après l'oral (pays, compteur « à compléter », iframes, shadow DOM) : [ats-survey.md](ats-survey.md#pistes-damélioration-par-ordre-de-rapport-utilité--risque). ATS cible : HelloWork (vérifié à la main le 2026-12-16).
 - [ ] Ajouter à `.env.example` les trois lignes `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` (valeurs vides pour la clé et le modèle).
 
 ## VALIDATIONS

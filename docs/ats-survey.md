@@ -19,10 +19,20 @@ Les offres ferment : prendre une offre ouverte (API publique de l'ATS, ou la pag
 | Teamtailor | 1 | prénom, nom, e-mail, téléphone, adresse (prise pour la ville) | questions ouvertes | bon |
 | Personio | 1 | prénom, nom, e-mail, téléphone, LinkedIn, date de début | niveaux de langue, droit de travail | bon |
 | Ashby (Ramp) | 1 | e-mail, téléphone, LinkedIn ; **« Legal Name » corrigé** pendant l'essai | questions ouvertes | bon après correction |
-| SmartRecruiters | 2 | rien | tout | **non vérifié** : la page de l'offre n'expose aucun champ ; le formulaire s'ouvre dans une autre appli |
+| Breezy (Blenderbox) | 1 | nom complet, e-mail, téléphone | adresse, lettre, questions ouvertes | bon |
+| SmartRecruiters | 3 | rien | tout | **non vérifié** : le formulaire (« Easy apply ») est protégé par un captcha anti-robot (DataDome) et construit en composants web (7 racines shadow DOM, `fill.ts` ne les parcourt pas) |
+| Join | 1 | rien | — | **non vérifié** : la page de l'offre n'a aucun champ, le formulaire s'ouvre après un clic |
+| Pinpoint | 1 | — | — | **non vérifié** : l'offre était fermée |
 | HelloWork | 1 | formulaire de candidature rempli et CV adapté à l'offre (constat de Pierre-Antoine, connecté, 2026-12-16) | non détaillé : pas de capture de la popup | **vérifié à la main**, sans le détail champ par champ. Sans compte, « Postuler » renvoie à la connexion : impossible à rejouer en automatique |
 
-Bilan : 8 ATS visités, 6 avec un vrai formulaire essayé en automatique (11 pages), HelloWork vérifié à la main, SmartRecruiters non vérifié. Le contrôle ne couvre pas la pièce jointe du CV (R24) ni les listes déroulantes personnalisées (React-select : champs « sans nom »).
+Bilan : 11 ATS visités (22 pages). Identité remplie sur 8 : Lever, Workable (2 sites), Greenhouse (4 sites), Teamtailor, Personio, Ashby (2 sites), Breezy en automatique, et HelloWork à la main. Non vérifiés : SmartRecruiters (captcha, shadow DOM), Join (clic nécessaire), Pinpoint (offre fermée). Le contrôle ne couvre pas la pièce jointe du CV (R24) ni les listes déroulantes personnalisées (React-select : champs « sans nom »).
+
+## Pistes d'amélioration (par ordre de rapport utilité / risque)
+1. **Pays** : demandé sur tous les Greenhouse, sur Workable et sur le profil HelloWork, absent du profil. Demande une colonne `users.country` (migration 0005), le champ dans les options et le mot-clé `pays|country` dans `fill.ts`.
+2. **Compte « à compléter » trop gonflé** : les listes déroulantes React (Greenhouse, Ashby) laissent des champs « sans nom » qui doublent chaque question (18 non reconnus sur GitLab, dont la moitié). Les ignorer rendrait le compteur honnête. Risque faible.
+3. **Formulaires dans une iframe** (sites carrières qui intègrent Greenhouse, Lever…) : `executeScript` n'injecte que dans la page principale ; il faudrait `allFrames` et la permission de chaque origine d'iframe (R27).
+4. **Shadow DOM** (SmartRecruiters, certains ATS en composants web) : `fill.ts` ne parcourt pas les `shadowRoot`.
+5. **Adresse** (Breezy) : ne pas la prendre pour la ville sans autre indice (risque d'écrire une rue dans un champ ville).
 
 ## Limites constatées
 - **Questions ouvertes et listes personnalisées** : jamais remplies sans R25 (mémoire par site) ou R46 (IA).
